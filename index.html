@@ -1160,7 +1160,7 @@ var MES3=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez
 var brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 var compacto;try{compacto=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});}catch(e){compacto=brl;}
 var KEY='contas-casa-v3', KEY_V1='contas-casa-v1';
-var APP_VERSAO='2026-12-03 · dez-37 (nomes resumidos com memória, lista suspensa)';
+var APP_VERSAO='2026-12-03 · dez-38 (forma de pagamento em etapas, adicionar conta ou cartão na hora)';
 var agora=new Date();
 var view={y:agora.getFullYear(),m:agora.getMonth()};
 var avisosAbertos=true;
@@ -1501,13 +1501,11 @@ function perguntarCurtos(cb){
   S.contas.forEach(function(c){if(!falta&&!c.curto)falta=c;});
   if(!falta)S.cartoes.forEach(function(c){if(!falta&&!c.curto){falta=c;eCartao=true;}});
   if(!falta){cb();return;}
-  var lista=eCartao?S.cartoes:S.contas;
-  var usados=lista.map(function(c){return c.curto;}).filter(Boolean);
-  var op=NOMES_PADRAO.filter(function(n){return usados.indexOf(n)<0&&n!==(eCartao?'Caixa CC':'Caixa crédito');});
+  var op=NOMES_PADRAO.filter(function(n){return n!==(eCartao?'Caixa CC':'Caixa crédito');});
   pendCurto={c:falta,op:op,cb:cb};
   var bt=op.map(function(n,i){return {a:'curto-ok',l:n,cl:'',d:{i:String(i)}};});
   bt.push({a:'curto-ok',l:'Manter o nome completo',cl:'',d:{i:'-1'}});
-  mostrarAcao('Qual é o nome resumido?','<b>'+esc(falta.nome)+'</b><br><span class="mut">Escolha como este '+(eCartao?'cartão':'banco')+' vai aparecer nas listas. O app memoriza a escolha e o nome completo continua guardado.</span>',bt,true);
+  mostrarAcao('Qual é o nome resumido?','<b>'+esc(falta.nome)+'</b><br><span class="mut">Escolha como este '+(eCartao?'cartão':'banco')+' vai aparecer nas listas. O app memoriza a escolha e o nome completo continua guardado.</span><label class="cl" style="margin-top:8px"><span>Ou digite outro nome</span><input class="tfield" id="curto-nome" type="text" list="nomes-padrao" autocomplete="off" placeholder="Ex.: Nubank Jean"></label>',bt.concat([{a:'curto-digitado',l:'Usar o nome digitado',cl:'pri'}]),true);
 }
 function salvar(){try{padronizarNomes();}catch(e){}persistirCatsUsadas();S.rev=Math.max(Date.now(),(S.rev||0)+1);registrarHist();try{window.localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Não foi possível guardar neste navegador. Use o backup.');}syncAgendar();}
 
@@ -1775,22 +1773,50 @@ function opcoesMeios(valor,opts){
   if(opts.prog)out.push({k:'programar',l:'Ainda não paguei',sub:'só programar a conta'});
   return out;
 }
+var meioSt=null;
 function comMeio(titulo,desc,valor,opts,cb){
   if(S.cfg.perguntaMeio===false){cb(null);return;}
   opts=opts||{};
-  if(opcoesMeios(valor,opts).length<=1){cb(null);return;}
+  if(opcoesMeios(valor,opts).length<=1&&!opts.soConta){cb(null);return;}
+  if(opts.soConta&&S.contas.length<=1){cb(null);return;}
   perguntarCurtos(function(){
-    var l=opcoesMeios(valor,opts);
-    listaMeios=l;pendMeio={cb:cb};
-    var G=[['Crédito',function(m){return m.k==='credito';}],['Débito',function(m){return m.k==='debito';}],[opts.soConta?'Contas':'Pix ou transferência',function(m){return m.k==='conta';}],['Outros',function(m){return m.k==='dinheiro'||m.k==='programar';}]];
-    var o='<option value="">Escolha aqui…</option>';
-    G.forEach(function(g){
-      var it=l.map(function(m,i){return {m:m,i:i};}).filter(function(x){return g[1](x.m);});
-      if(!it.length)return;
-      o+='<optgroup label="'+g[0]+'">'+it.map(function(x){return '<option value="'+x.i+'">'+esc(x.m.l.replace(/^(Crédito|Débito|Pix ou transferência) · /,'')+' · '+x.m.sub)+'</option>';}).join('')+'</optgroup>';
-    });
-    mostrarAcao(titulo,desc+'<br><label class="cl" style="margin-top:8px"><span>Como foi pago?</span><select class="tfield" id="meio-sel">'+o+'</select></label><span class="mut">Escolher na lista já ajusta o saldo ou o limite certo.</span>',[],true);
+    meioSt={titulo:titulo,desc:desc,valor:valor,opts:opts,cb:cb,forma:opts.soConta?'pix':''};
+    meioMostrar(opts.soConta?'item':'forma');
   });
+}
+function meioItens(){
+  var st=meioSt,l=opcoesMeios(st.valor,st.opts);
+  return l.map(function(m,i){return {m:m,i:i};}).filter(function(x){
+    return st.forma==='credito'?x.m.k==='credito':st.forma==='debito'?x.m.k==='debito':x.m.k==='conta';
+  });
+}
+function meioMostrar(passo){
+  var st=meioSt;if(!st)return;
+  var l=opcoesMeios(st.valor,st.opts);listaMeios=l;pendMeio={cb:st.cb};
+  var h=st.desc+'<br>',bt=[],cartao=st.forma==='credito'||st.forma==='debito';
+  if(passo==='forma'){
+    var F=[['credito','Crédito (cartão)'],['debito','Débito (cartão)'],['pix','Pix'],['ted','Transferência / TED'],['dinheiro','Dinheiro']];
+    if(st.opts.semCredito)F=F.filter(function(f){return f[0]!=='credito';});
+    if(st.opts.prog)F.push(['programar','Ainda não paguei (só programar)']);
+    h+='<label class="cl" style="margin-top:8px"><span>Como foi pago?</span><select class="tfield" id="meio-forma"><option value="">Escolha a forma…</option>'+F.map(function(f){return '<option value="'+f[0]+'">'+f[1]+'</option>';}).join('')+'</select></label>';
+  }else if(passo==='item'){
+    var it=meioItens();
+    var nomeF={credito:'Qual cartão de crédito?',debito:'Qual cartão de débito?',pix:'De qual conta saiu o Pix?',ted:'De qual conta saiu a transferência?'}[st.forma]||'Qual conta?';
+    if(st.opts.soConta)nomeF='Qual conta?';
+    h+='<label class="cl" style="margin-top:8px"><span>'+nomeF+'</span><select class="tfield" id="meio-item"><option value="">Escolha aqui…</option>'+it.map(function(x){return '<option value="'+x.i+'">'+esc(x.m.l.replace(/^(Crédito|Débito|Pix ou transferência) · /,'')+' · '+x.m.sub)+'</option>';}).join('')+'<option value="novo">+ Adicionar '+(cartao?'cartão':'conta')+'…</option></select></label>';
+    if(!st.opts.soConta)bt.push({a:'meio-voltar',l:'Voltar',cl:''});
+  }else{
+    h+='<label class="cl" style="margin-top:8px"><span>Nome do '+(cartao?'cartão':'banco')+'</span><input class="tfield" id="mn-nome" type="text" list="nomes-padrao" autocomplete="off" placeholder="Ex.: Nubank Aline"></label>';
+    if(cartao)h+='<div class="dupla" style="margin-top:8px"><label>Limite (R$)<input class="tfield" id="mn-lim" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off"></label><label>Vence no dia<input class="tfield" id="mn-venc" type="text" inputmode="numeric" placeholder="10" autocomplete="off"></label></div>';
+    else h+='<label class="cl" style="margin-top:8px"><span>Saldo atual (R$, use - se negativo)</span><input class="tfield" id="mn-saldo" type="text" inputmode="text" placeholder="0,00" autocomplete="off"></label>';
+    bt.push({a:'meio-novo-ok',l:'Salvar e usar',cl:'pri'});bt.push({a:'meio-item-voltar',l:'Voltar',cl:''});
+  }
+  mostrarAcao(st.titulo,h,bt,true);
+}
+function meioEscolher(m){
+  var st=meioSt,cb=st&&st.cb;
+  if(m&&m.k==='conta'&&st.forma)m=Object.assign({},m,{forma:st.forma});
+  meioSt=null;pendMeio=null;fecharAcao();if(cb)cb(m);
 }
 function criarCompraCartao(desc,v,c,cat){
   var h=hoje0(),fm=faturaDaCompra(c,h),it={id:uid(),desc:desc+' (pago no cartão)',cat:cat||'outros',y:fm.y,m:fm.m,day:c.vence,conta:null,forma:null,fp:'credito',cartao:c.id,compra:iso(h),rec:null,nf:null,por:meuId(),em:Date.now(),parcelas:[{v:r2(v),p:false}]};
@@ -2539,7 +2565,7 @@ function interpretar(txt){
       if(!m||m.k==='programar'){seguirRascunho(pp);return;}
       if(m.k==='credito'){pp.cartaoId=m.card;seguirRascunho(pp);return;}
       mostrarTab('mes');
-      abrirAvista({desc:pp.desc,valor:pp.valor,forma:m.k==='debito'?'debito':(m.k==='dinheiro'?'dinheiro':'pix'),data:iso(hoje0()),conta:m.conta,cartao:m.k==='debito'?m.card:''});
+      abrirAvista({desc:pp.desc,valor:pp.valor,forma:m.k==='debito'?'debito':(m.k==='dinheiro'?'dinheiro':(m.forma==='ted'?'ted':'pix')),data:iso(hoje0()),conta:m.conta,cartao:m.k==='debito'?m.card:''});
     });
     return;
   }
@@ -9373,6 +9399,27 @@ var ACOES={
     pendente=null;fecharAcao();salvar();renderTudo();
     pagarFaturaComMeio(faturaPorKey(f.key));
   },
+  'curto-digitado':function(){var pc=pendCurto,t=$('curto-nome'),v=t?t.value.trim():'';if(!pc)return;if(!v){toast('Digite o nome resumido.');return;}pc.c.curto=v.slice(0,30);pendCurto=null;salvar();fecharAcao();perguntarCurtos(pc.cb);},
+  'meio-voltar':function(){meioMostrar('forma');},
+  'meio-item-voltar':function(){meioMostrar('item');},
+  'meio-novo-ok':function(){
+    var st=meioSt;if(!st)return;
+    var nome=($('mn-nome')||{value:''}).value.trim();if(!nome){toast('Informe o nome.');return;}
+    var cartao=st.forma==='credito'||st.forma==='debito',id=uid(),curto=nomeCurtoMeio(nome,cartao?st.forma:'corrente',cartao)||nome;
+    snapshot=JSON.stringify(S);
+    if(cartao){
+      var lim=parseValor(($('mn-lim')||{value:''}).value),ven=parseInt(($('mn-venc')||{value:''}).value,10)||10,pad=contaPadrao();
+      S.cartoes.push({id:id,nome:nome,curto:curto,limite:lim>0?lim:0,fecha:Math.max(1,ven-7),vence:Math.min(31,Math.max(1,ven)),ajuste:0,conta:pad?pad.id:null,tipo:st.forma,bandeira:''});
+    }else{
+      var sd=parseValorNeg(($('mn-saldo')||{value:''}).value);
+      S.contas.push({id:id,nome:nome,curto:curto,tipo:'corrente',saldo:sd===null?0:sd,limite:0,juros:0});
+      if(!S.cfg.principal)S.cfg.principal=id;sincContas();
+    }
+    salvar();renderTudo();
+    var l=opcoesMeios(st.valor,st.opts),m=null;
+    l.forEach(function(x){if(!m&&((cartao&&x.card===id)||(!cartao&&x.conta===id&&x.k==='conta')))m=x;});
+    if(m)meioEscolher(m);else meioMostrar('item');
+  },
   'curto-ok':function(b,id,ds){var pc=pendCurto;if(!pc)return;var i=+ds.i;pc.c.curto=(i>=0&&pc.op[i])?pc.op[i]:pc.c.nome;pendCurto=null;salvar();fecharAcao();perguntarCurtos(pc.cb);},
   'meio-ok':function(b,id,ds){var m=listaMeios[+ds.i],cb=pendMeio&&pendMeio.cb;pendMeio=null;fecharAcao();if(cb)cb(m);},
   'fatura-nova':function(b,id){abrirFormFatura(id);},
@@ -9758,7 +9805,17 @@ verificarAvisos();
   });
   setTimeout(perguntar,3000);
 })();
-document.addEventListener('change',function(e){var t=e.target;if(t&&t.id==='meio-sel'&&t.value!==''){var m=listaMeios[+t.value],cb=pendMeio&&pendMeio.cb;pendMeio=null;fecharAcao();if(cb)cb(m);}});
+document.addEventListener('change',function(e){
+  var t=e.target;if(!t||t.value===''||!meioSt)return;
+  if(t.id==='meio-forma'){
+    var f=t.value;
+    if(f==='dinheiro'||f==='programar'){var l=opcoesMeios(meioSt.valor,meioSt.opts),m=null;l.forEach(function(x){if(!m&&x.k===f)m=x;});meioEscolher(m);return;}
+    meioSt.forma=f;meioMostrar('item');
+  }else if(t.id==='meio-item'){
+    if(t.value==='novo'){meioMostrar('novo');return;}
+    meioEscolher(listaMeios[+t.value]);
+  }
+});
 
 })();
 </script>
