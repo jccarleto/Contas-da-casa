@@ -996,7 +996,7 @@ html[data-anim="1"] .tile:active,html[data-anim="1"] .btn:active,html[data-anim=
       <div class="acoes mt"><button class="btn pri" data-action="cartao-novo">Adicionar cartão</button><button class="btn" data-action="cartao-extrato">Adicionar por extrato</button></div>
       <div id="f-cartao" class="form oculto">
         <h2 id="fc-titulo">Novo cartão</h2>
-        <label>Nome do cartão<input id="fc-nome" type="text" placeholder="Ex.: Nubank" autocomplete="off"></label>
+        <label>Nome do cartão<input id="fc-nome" type="text" list="nomes-padrao" placeholder="Ex.: Nubank Jean" autocomplete="off"></label>
         <div class="dupla">
           <label>Tipo do cartão<select id="fc-tipo"><option value="credito">Crédito</option><option value="debito">Débito</option><option value="ambos">Crédito e débito</option></select></label>
           <label>Bandeira<select id="fc-bandeira"><option value="">Não informar</option><option>Visa</option><option>Mastercard</option><option>Elo</option><option>Hipercard</option><option>American Express</option><option>Outra</option></select></label>
@@ -1145,6 +1145,7 @@ html[data-anim="1"] .tile:active,html[data-anim="1"] .btn:active,html[data-anim=
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toast-msg"></span><button id="toast-btn" class="oculto" data-action="desfazer">Desfazer</button></div>
 
+<datalist id="nomes-padrao"><option value="Caixa CC"><option value="Caixa crédito"><option value="Nubank Jean"><option value="Nubank Aline"><option value="Mercado Pago"><option value="Carrefour"><option value="Senf Stok"></datalist>
 <script>
 /* ===== CONFIGURAÇÃO DA NUVEM (Google Drive via Apps Script) ===== */
 const API_URL = '';        // cole aqui a URL /exec da implantação do Codigo.gs
@@ -1159,7 +1160,7 @@ var MES3=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez
 var brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 var compacto;try{compacto=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});}catch(e){compacto=brl;}
 var KEY='contas-casa-v3', KEY_V1='contas-casa-v1';
-var APP_VERSAO='2026-12-03 · dez-35 (uso offline, backup ao sair)';
+var APP_VERSAO='2026-12-03 · dez-36 (nomes curtos, Pix pergunta a conta, totais)';
 var agora=new Date();
 var view={y:agora.getFullYear(),m:agora.getMonth()};
 var avisosAbertos=true;
@@ -1473,7 +1474,26 @@ function carregar(){
   }catch(err){}
   return estadoNovo();
 }
-function salvar(){persistirCatsUsadas();S.rev=Math.max(Date.now(),(S.rev||0)+1);registrarHist();try{window.localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Não foi possível guardar neste navegador. Use o backup.');}syncAgendar();}
+/* ===== nomes resumidos de contas e cartões ===== */
+function nomeCurtoMeio(nome,tipo,cartao){
+  var n=norm(nome||'');
+  if(/mercado ?pago/.test(n))return 'Mercado Pago';
+  if(/carrefour/.test(n))return 'Carrefour';
+  if(/senf|stok/.test(n))return 'Senf Stok';
+  if(/caixa/.test(n)&&!/virtual/.test(n)){
+    if(cartao)return tipo==='debito'?'Caixa débito':'Caixa crédito';
+    return tipo==='poupanca'?'Caixa poupança':'Caixa CC';
+  }
+  return nome;
+}
+function padronizarNomes(){
+  var mud=false;
+  function usado(lista,nome,self){return lista.some(function(x){return x!==self&&x.nome===nome;});}
+  S.contas.forEach(function(c){var n=nomeCurtoMeio(c.nome,c.tipo,false);if(n&&n!==c.nome&&!usado(S.contas,n,c)){c.nome=n;mud=true;}});
+  S.cartoes.forEach(function(c){var n=nomeCurtoMeio(c.nome,c.tipo,true);if(n&&n!==c.nome&&!usado(S.cartoes,n,c)){c.nome=n;mud=true;}});
+  return mud;
+}
+function salvar(){try{padronizarNomes();}catch(e){}persistirCatsUsadas();S.rev=Math.max(Date.now(),(S.rev||0)+1);registrarHist();try{window.localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Não foi possível guardar neste navegador. Use o backup.');}syncAgendar();}
 
 function registrarUltimo(t,id){S.cfg.ultimos.push({t:t,id:id});if(S.cfg.ultimos.length>30)S.cfg.ultimos.shift();}
 
@@ -2475,7 +2495,12 @@ function interpretar(txt){
       if(q.dayExplicit&&q.day){var yy=+String(q.ym||'').slice(0,4)||hoje0().getFullYear(),mm=(+String(q.ym||'').slice(5,7)||(hoje0().getMonth()+1));dd=yy+'-'+pad(mm)+'-'+pad(q.day);}
       var limpo=String(q.desc||txt).replace(/(^|\s)(no|na|em|de|via|com|por)?\s*(pix|d[eé]bito|dinheiro|esp[eé]cie|[àa] vista|ted|transfer[eê]ncia)(?=\s|$)/gi,' ').replace(/\s+/g,' ').trim();
       if(recTxt){limpo=String(txt).replace(/r\$\s*\d[\d.,]*|\d[\d.,]*\s*(reais|real)?/gi,' ').replace(/\s+/g,' ').trim();limpo=limpo.charAt(0).toUpperCase()+limpo.slice(1);}
-      mostrarTab('mes');abrirAvista({desc:limpo||q.desc,valor:q.valor,forma:formaDetectar(nt),data:dd,tipo:recTxt?'r':undefined});
+      var _fx=formaDetectar(nt),_ab=function(m){mostrarTab('mes');abrirAvista({desc:limpo||q.desc,valor:q.valor,forma:_fx,data:dd,tipo:recTxt?'r':undefined,conta:(m&&m.conta&&m.conta!=='cash')?m.conta:undefined});};
+      if(_fx==='pix'&&S.cfg.perguntaMeio!==false&&S.contas.length>1&&q.valor>0){
+        comMeio(recTxt?'Pix entrou em qual conta?':'Pix saiu de qual conta?','<b>'+esc(limpo||q.desc||'Pix')+'</b> · '+brl.format(q.valor),q.valor,{soConta:true},function(m){_ab(m);});
+        return;
+      }
+      _ab(null);
       return;
     }
   }
@@ -4583,14 +4608,14 @@ function htmlContas(pr){
   });
   if(S.contas.length){
     h+='<div class="bx" style="margin-top:0"><div class="rw"><span class="mut">Saldo total</span><b class="nm '+(S.cfg.saldo<0?'neg':'')+'">'+brl.format(S.cfg.saldo)+'</b></div>'
-      +'<div class="rw"><span class="mut">Disponível para gastar</span><b class="nm">'+brl.format(r2(S.cfg.saldo+S.cfg.limite))+'</b></div>'
+      +(S.cfg.limite>0?'<div class="rw"><span class="mut">Limite do banco (cheque especial)</span><b class="nm">'+brl.format(S.cfg.limite)+'</b></div><p class="mut" style="margin:2px 0 6px">Saldo mais limite chega a '+brl.format(r2(S.cfg.saldo+S.cfg.limite))+'. O limite é crédito do banco, não dinheiro seu, e tem juros.</p>':'')
       +'<details style="margin-top:6px"><summary class="mut">Mais detalhes</summary>'
       +(pr?'<div class="rw"><span class="mut">Saldo previsto em 45 dias</span><b class="nm '+(pr.fim<0?'neg':'pos')+'">'+brl.format(pr.fim)+'</b></div>'
       +'<div class="rw"><span class="mut">Menor saldo previsto</span><b class="nm '+(pr.min<0?'neg':'')+'">'+brl.format(pr.min)+' · '+fmtCurta(pr.minD)+'</b></div>':'')
       +(S.contas.some(function(c){return c.tipo==='poupanca';})?'<div class="rw"><span class="mut">Em conta corrente</span><b class="nm">'+brl.format(r2(S.contas.filter(function(c){return c.tipo!=='poupanca';}).reduce(function(a,c){return a+c.saldo;},0)))+'</b></div><div class="rw"><span class="mut">Em poupança</span><b class="nm">'+brl.format(r2(S.contas.filter(function(c){return c.tipo==='poupanca';}).reduce(function(a,c){return a+c.saldo;},0)))+'</b></div>':'')
       +(S.contas.length>1?'<p class="mut" style="margin:8px 0 0">A conta principal recebe os pagamentos e receitas que não têm conta definida.</p>':'')+'</details></div>';
   }
-  h+='<details class="bx"><summary><strong>Adicionar conta</strong></summary><label style="margin-top:8px">Nome do banco<input class="tfield" id="ac-nome" type="text" placeholder="Ex.: Nubank" autocomplete="off"></label>'
+  h+='<details class="bx"><summary><strong>Adicionar conta</strong></summary><label style="margin-top:8px">Nome do banco<input class="tfield" id="ac-nome" type="text" list="nomes-padrao" placeholder="Ex.: Nubank Jean" autocomplete="off"></label>'
     +'<label style="margin-top:8px">Tipo<select class="tfield" id="ac-tipo"><option value="corrente">Conta corrente</option><option value="poupanca">Poupança</option></select></label>'
     +'<div class="dupla" style="margin-top:8px"><label>Saldo atual (R$, use - se negativo)<input class="tfield" id="ac-saldo" type="text" inputmode="text" placeholder="-0,00" autocomplete="off"></label><label>Limite (R$, opcional)<input class="tfield" id="ac-lim" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off"></label></div>'
     +'<div class="edrow"><button class="btn pri" data-action="conta-add">Adicionar conta</button></div></details>';
@@ -7420,7 +7445,7 @@ function impCartaoInfoHtml(){
   var c=ciCartaoAchado(o);
   var h='<div class="bx" style="margin:10px 0;border:2px solid var(--line)"><h3 style="margin:0">'+(c?'Dados do cartão encontrados':'Cartão novo encontrado')+'</h3>';
   h+='<p class="mut" style="margin:4px 0 8px">'+(c?'Parece ser o cartão '+esc(c.nome)+'. Confira os números e atualize o limite.':'Confira os dados, ajuste o que precisar e adicione ao app.')+'</p>';
-  h+='<label class="cl"><span>Nome do cartão</span><input id="ci-nome" class="tfield" value="'+esc(o.nome)+'" autocomplete="off"></label>';
+  h+='<label class="cl"><span>Nome do cartão</span><input id="ci-nome" class="tfield" list="nomes-padrao" value="'+esc(o.nome)+'" autocomplete="off"></label>';
   h+='<label class="cl" style="margin-top:8px"><span>Vence no dia</span><input id="ci-venc" class="tfield" inputmode="numeric" value="'+(o.vence||'')+'" autocomplete="off"></label>';
   h+='<label class="cl" style="margin-top:8px"><span>Melhor dia de compra</span><input id="ci-melhor" class="tfield" inputmode="numeric" value="'+(o.melhor||'')+'" autocomplete="off"></label>';
   h+='<label class="cl" style="margin-top:8px"><span>Limite total (R$)</span><input id="ci-lim" class="tfield" inputmode="decimal" value="'+(o.limite>0?fmtIn(o.limite):'')+'" autocomplete="off"></label>';
@@ -9630,10 +9655,10 @@ function aplicarCaixaInicial(){
   snapshot=JSON.stringify(S);
   var c=null,k=null;
   S.contas.forEach(function(x){if(!c&&/caixa/i.test(x.nome)&&x.tipo!=='poupanca')c=x;});
-  if(!c){c={id:uid(),nome:'Caixa · Conta corrente',tipo:'corrente',saldo:0,limite:0};S.contas.push(c);}
+  if(!c){c={id:uid(),nome:'Caixa CC',tipo:'corrente',saldo:0,limite:0};S.contas.push(c);}
   c.saldo=-2497.07;c.limite=10500;
   S.cartoes.forEach(function(x){if(!k&&/caixa/i.test(x.nome)&&x.tipo!=='debito')k=x;});
-  if(!k){k={id:uid(),nome:'Caixa · Cartão de crédito',limite:25050,fecha:25,vence:3,ajuste:0,conta:c.id,tipo:'credito',bandeira:'Elo'};S.cartoes.push(k);}
+  if(!k){k={id:uid(),nome:'Caixa crédito',limite:25050,fecha:25,vence:3,ajuste:0,conta:c.id,tipo:'credito',bandeira:'Elo'};S.cartoes.push(k);}
   else{k.limite=25050;k.vence=3;}
   k.ajuste=r2(18660.48-(usadoCartao(k)-num(k.ajuste)));
   sincContas();salvar();
@@ -9674,6 +9699,7 @@ iniciarCap();if(!(seg&&seg.bloquear))syncIniciar();
 setTimeout(proximaCarga,2500);
 setInterval(function(){if(SYNC.pronto&&garantirRec())salvar();renderAvisos();verificarAvisos();},60000);
 document.addEventListener('visibilitychange',function(){if(!document.hidden){renderTudo();verificarAvisos();}});
+try{if(padronizarNomes())salvar();}catch(e){}
 renderTudo();
 renderMosaico();
 verificarAvisos();
@@ -9722,6 +9748,23 @@ verificarAvisos();
       var l=document.createElement('link');l.rel='manifest';
       l.href=URL.createObjectURL(new Blob([JSON.stringify(mf)],{type:'application/manifest+json'}));
       document.head.appendChild(l);
+    }
+  }catch(e){}
+  try{
+    var ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    var tela=navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
+    if(ios&&!tela&&/^https?:$/.test(location.protocol)){
+      var hoje=new Date().toISOString().slice(0,10),ls=window.localStorage;
+      if(ls.getItem('contas-casa-aviso-ios')!==hoje){
+        ls.setItem('contas-casa-aviso-ios',hoje);
+        document.addEventListener('DOMContentLoaded',function(){
+          var d=document.createElement('div');d.setAttribute('role','alert');
+          d.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;background:#f5d38a;color:#1b1b1b;padding:10px 12px;border-radius:12px;font:600 13px/1.35 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.4)';
+          d.innerHTML='Você está na aba do Safari. O iPhone pode apagar os dados daqui. Toque em Compartilhar &gt; Adicionar à Tela de Início e use sempre pelo ícone. <button style="margin-left:6px;border:0;border-radius:8px;padding:4px 10px;font-weight:700">OK</button>';
+          d.querySelector('button').onclick=function(){d.remove();};
+          document.body.appendChild(d);
+        });
+      }
     }
   }catch(e){}
   if(/^https?:$/.test(location.protocol))return;
