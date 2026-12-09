@@ -993,7 +993,7 @@ html[data-anim="1"] .tile:active,html[data-anim="1"] .btn:active,html[data-anim=
       <div id="car-aviso"></div>
       <div id="cartoes"></div>
       <div id="car-extra"></div>
-      <div class="acoes mt"><button class="btn pri" data-action="cartao-novo">Adicionar cartão</button><button class="btn" data-action="cartao-extrato">Adicionar por extrato</button></div>
+      <div class="acoes mt"><button class="btn pri" data-action="cartao-novo">Adicionar cartão</button><button class="btn" data-action="cartao-extrato">Adicionar por extrato</button><button class="btn" data-action="parc-form">Informar parcelamento</button></div>
       <div id="f-cartao" class="form oculto">
         <h2 id="fc-titulo">Novo cartão</h2>
         <label>Nome do cartão<input id="fc-nome" type="text" list="nomes-padrao" placeholder="Ex.: Nubank Jean" autocomplete="off"></label>
@@ -1049,6 +1049,7 @@ html[data-anim="1"] .tile:active,html[data-anim="1"] .btn:active,html[data-anim=
         <button class="btn oculto" id="cap-retry" data-action="cap-retry">Tentar de novo</button>
         <button class="btn" data-action="cap-diag">Ativar leitura por foto</button>
       </div>
+      <label class="auto" style="display:block;margin:8px 0"><input type="checkbox" id="nf-modo-lote"> Cada foto é uma nota separada (vai para a fila, onde você aceita sem conferir)</label>
       <div id="cap-diag" class="bx oculto" aria-live="polite"></div>
       <input type="file" id="in-cam" accept="image/*" capture="environment" hidden>
       <input type="file" id="in-gal" accept="image/*" multiple hidden>
@@ -1057,7 +1058,7 @@ html[data-anim="1"] .tile:active,html[data-anim="1"] .btn:active,html[data-anim=
       </div>
       <div id="nf-texto-box" class="bx oculto">
         <p class="mut" style="margin:0 0 8px"><b>No iPhone:</b> tire a foto da nota, abra na galeria, toque no botão de <b>Texto ao Vivo</b> (canto inferior direito da foto), toque em <b>Selecionar Tudo</b> e <b>Copiar</b>. Depois cole aqui. Para nota com QR Code, aponte a câmera para o QR, abra a página da nota, copie o texto dela e cole aqui.</p>
-        <textarea id="nf-texto" rows="7" placeholder="Cole aqui o texto da nota, boleto ou fatura" aria-label="Texto do documento" style="width:100%;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);font:inherit"></textarea>
+        <textarea id="nf-texto" rows="7" placeholder="Cole aqui o texto da nota, boleto ou fatura. Para várias notas, separe cada uma com uma linha só com ---" aria-label="Texto do documento" style="width:100%;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);font:inherit"></textarea>
         <div class="edrow"><button class="btn pri" data-action="nf-texto-ler">Ler texto</button></div>
       </div>
       <div id="doc-status" class="bx oculto" aria-live="polite"></div>
@@ -1065,6 +1066,7 @@ html[data-anim="1"] .tile:active,html[data-anim="1"] .btn:active,html[data-anim=
     </section>
     <section aria-labelledby="t-notas">
       <h2 id="t-notas">Notas guardadas</h2>
+      <div id="nf-fila"></div>
       <div id="lc-box"></div>
       <details class="bx" id="nt-imp" style="margin:0 0 10px"><summary>Importar histórico de notas (texto)</summary>
         <p class="mut" style="margin:6px 0">Cole o histórico (data, loja e itens). As notas entram só na análise de Compras. Elas não criam gastos nem mexem nas faturas, para não contar duas vezes.</p>
@@ -1160,7 +1162,7 @@ var MES3=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez
 var brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 var compacto;try{compacto=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});}catch(e){compacto=brl;}
 var KEY='contas-casa-v3', KEY_V1='contas-casa-v1';
-var APP_VERSAO='2026-12-03 · dez-38 (forma de pagamento em etapas, adicionar conta ou cartão na hora)';
+var APP_VERSAO='2026-12-03 · dez-40 (fila de notas para aceitar sem conferir)';
 var agora=new Date();
 var view={y:agora.getFullYear(),m:agora.getMonth()};
 var avisosAbertos=true;
@@ -1583,14 +1585,9 @@ function ancoraNota(c){
   return '<p class="mut" style="margin:4px 0 0">Limite do banco informado '+(d<=0?'hoje':d===1?'ontem':'há '+d+' dias')+(d>7?'. Hora de atualizar.':'.')+'</p>';
 }
 function usadoCartao(c){
-  if(c.dispInf&&typeof c.dispInf.v==='number'&&c.dispInf.data)return r2(c.limite-c.dispInf.v+deltaAncora(c));
-  var t=num(c.ajuste);
-  S.items.forEach(function(it){
-    if(it.cartao!==c.id)return;
-    var achou=false;
-    it.parcelas.forEach(function(p,i){if(p.p)return;if(it.rec){if(!achou){achou=true;if(it.fatMan&&diasAte(dataParc(it,i))>31)return;t+=p.v;}}else t+=p.v;});
-  });
-  return r2(t);
+  /* Limite manual: só vale o que você informa (limite disponível ou valor usado). Nenhum lançamento é descontado. */
+  if(c.dispInf&&typeof c.dispInf.v==='number'&&c.dispInf.data)return r2(c.limite-c.dispInf.v);
+  return r2(num(c.ajuste));
 }
 var BANDEIRAS=['Visa','Mastercard','Elo','Hipercard','American Express','Outra'];
 function cartoesCred(){return S.cartoes.filter(function(c){return c.tipo!=='debito';});}
@@ -2967,15 +2964,16 @@ function atrasadasLista(){
 }
 function linhaHoje(y,tipo){
   var acao=y.kind==='f'?'data-action="fat-toggle" data-key="'+esc(y.key)+'"':'data-action="toggle" data-id="'+y.it.id+'" data-i="'+y.i+'"';
-  var sub=y.kind==='f'?y.itens.length+(y.itens.length>1?' compras':' compra'):(y.it.rec?'mensal':(y.i+1)+'/'+y.it.parcelas.length);
+  var sub=y.kind==='f'?y.itens.length+(y.itens.length>1?' compras':' compra'):(y.it.rec?'mensal':(y.it.parcelas.length>1?(y.i+1)+'/'+y.it.parcelas.length:''));
   if(tipo==='atraso'){var n=-diasAte(y.d);sub+=' · venceu '+fmtCurta(y.d)+(n>1?' ('+n+' dias)':'');}
-  return '<div class="lin"><span>'+esc(y.desc)+' <small>'+sub+'</small> · <b>'+brl.format(y.v)+'</b></span><button '+acao+' aria-label="Marcar '+esc(y.desc)+' como paga">Paguei</button></div>';
+  var levar=(tipo==='atraso'&&y.kind==='p'&&!y.it.cartao&&!y.it.per)?'<button data-action="transferir" data-id="'+y.it.id+'" data-i="'+y.i+'" aria-label="Levar '+esc(y.desc)+' para o próximo mês">Levar p/ próximo mês</button>':'';
+  return '<div class="lin"><span>'+esc(y.desc)+' <small>'+sub+'</small> · <b>'+brl.format(y.v)+'</b></span><button '+acao+' aria-label="Marcar '+esc(y.desc)+' como paga">Paguei</button>'+levar+'</div>';
 }
 function renderHoje(){
   var box=$('hoje-painel');if(!box)return;
   var h=hoje0(),atr=atrasadasLista(),hj=venceEm(0),am=venceEm(1);
   var rec=rendasMes(h.getFullYear(),h.getMonth()).filter(function(x){return !x.got&&ymd(x.d)===ymd(h);});
-  var gr=[{cl:'atraso',t:'Atrasadas',ic:ICO.alert,l:atr},{cl:'hoje',t:'Vence hoje',ic:ICO.bell,l:hj},{cl:'amanha',t:'Vence amanhã',ic:ICO.clock,l:am}].filter(function(x){return x.l.length;});
+  var gr=[{cl:'atraso',t:'Atrasadas (não entram nos totais do mês)',ic:ICO.alert,l:atr},{cl:'hoje',t:'Vence hoje',ic:ICO.bell,l:hj},{cl:'amanha',t:'Vence amanhã',ic:ICO.clock,l:am}].filter(function(x){return x.l.length;});
   var n=gr.reduce(function(a,x){return a+x.l.length;},0),resta=6,nivel='ok',html='';
   if(atr.length||hj.length)nivel='bad';else if(am.length)nivel='warn';
   html+='<div class="hp-cab"><b>O que fazer hoje</b><small>'+fmtCurta(h)+'</small></div>';
@@ -4547,8 +4545,9 @@ function renderAvisos(){
     var tot=r2(x.l.reduce(function(a,y){return a+y.v;},0));
     return '<div class="grupo '+x.cl+'"><h3 class="'+x.cl+'">'+x.ic+x.t+' · '+brl.format(tot)+'</h3>'+x.l.map(function(y){
       var acao=y.kind==='f'?'data-action="fat-toggle" data-key="'+esc(y.key)+'"':'data-action="toggle" data-id="'+y.it.id+'" data-i="'+y.i+'"';
-      var sub=y.kind==='f'?y.itens.length+(y.itens.length>1?' compras':' compra'):(y.it.rec?'mensal':(y.i+1)+'/'+y.it.parcelas.length);
-      return '<div class="lin"><span>'+esc(y.desc)+' <small>'+sub+'</small> · <b>'+brl.format(y.v)+'</b></span><button '+acao+' aria-label="Marcar '+esc(y.desc)+' como paga">Paguei</button></div>';
+      var sub=y.kind==='f'?y.itens.length+(y.itens.length>1?' compras':' compra'):(y.it.rec?'mensal':(y.it.parcelas.length>1?(y.i+1)+'/'+y.it.parcelas.length:''));
+      var levar='';
+  return '<div class="lin"><span>'+esc(y.desc)+' <small>'+sub+'</small> · <b>'+brl.format(y.v)+'</b></span><button '+acao+' aria-label="Marcar '+esc(y.desc)+' como paga">Paguei</button>'+levar+'</div>';
     }).join('')+'</div>';
   }).join('');
   box.classList.remove('oculto');
@@ -4781,6 +4780,7 @@ function renderNf(){
   $('doc-info').textContent=capSample.ok?'Fotografe o cupom, a nota, o boleto, o carnê ou a fatura. O app lê e mostra para você conferir antes de salvar. Cupom comprido pode precisar de 2 fotos.':capSample.txt;
   var rb=$('cap-retry');if(rb)rb.classList.toggle('oculto',capSample.ok||!!capSample.checking);
   $('docbtns').querySelectorAll('button').forEach(function(b){b.disabled=false;});
+  renderFila();
   var ns=S.notas.slice().sort(function(a,b){return a.data<b.data?1:a.data>b.data?-1:0;});
   $('notas').innerHTML=(ns.length?'<div class="edrow" style="margin:0 0 10px"><button class="btn pri" data-action="abrir-analise">Analisar todas as notas</button></div>':'')+(ns.length?ns.map(function(n){
     var c=n.cartao?cartaoPor(n.cartao):null;
@@ -6761,6 +6761,7 @@ function msgErroOCR(e){
   return 'Não consegui ler agora. Tente outra foto, mais nítida e inteira, ou cole o texto.';
 }
 async function lerImagens(files){
+  if(lsGet('contas-casa-nf-lote')==='1')return lerImagensLote(files);
   var arr=Array.prototype.slice.call(files).slice(0,3);if(!arr.length)return;
   var box=$('doc-status');box.classList.remove('oculto');
   box.innerHTML='<p style="margin:0">Carregando o leitor de fotos (só na primeira vez, precisa de internet)…</p>';
@@ -6828,6 +6829,12 @@ function parseNotaTexto(t){
 async function lerTexto(){
   var t=($('nf-texto').value||'').trim();
   if(t.length<15){toast('Cole o texto completo do documento.');return;}
+  var partes=t.split(/\n\s*-{3,}\s*\n/).map(function(x){return x.trim();}).filter(function(x){return x.length>=15;});
+  if(partes.length>1){
+    var ad=0;partes.forEach(function(x){var dd=parseNotaTexto(x);if(dd&&nfFilaAdd(dd))ad++;});
+    $('nf-texto').value='';$('nf-texto-box').classList.add('oculto');renderFila();
+    toast(ad?ad+(ad===1?' nota foi para a fila.':' notas foram para a fila.'):'Não encontrei notas com itens nesse texto.');return;
+  }
   var d=parseNotaTexto(t);
   $('nf-texto').value='';$('nf-texto-box').classList.add('oculto');
   tratarDoc(d);
@@ -6902,14 +6909,14 @@ function renderFormNota(){
     +'<div class="acoes"><button class="btn pri" data-action="nf-salvar">Salvar nota</button><button class="btn" data-action="nf-cancelar">Descartar</button></div>';
   box.innerHTML=h;box.classList.remove('oculto');
 }
-function salvarNota(){
-  var d=docState;if(!d)return;
+function salvarNota(lote){
+  var d=docState;if(!d)return false;
   var itens=d.itens.filter(function(i){return String(i.nome).trim()||num(i.total)>0;}).map(function(i){return {nome:String(i.nome).trim()||'Item',qtd:num(i.qtd)>0?num(i.qtd):1,total:r2(num(i.total)),cat:i.cat};});
   var total=itens.length?r2(itens.reduce(function(a,i){return a+i.total;},0)):r2(d.totalLido);
-  if(!(total>0)){toast('Informe ao menos um item com valor.');return;}
-  if(!d.data||isNaN(parseIso(d.data))){toast('Informe a data da compra.');return;}
+  if(!(total>0)){if(!lote)toast('Informe ao menos um item com valor.');return false;}
+  if(!d.data||isNaN(parseIso(d.data))){if(!lote)toast('Informe a data da compra.');return false;}
   var card=d.pag!=='conta'?cartaoPor(d.pag):null;
-  snapshot=JSON.stringify(S);
+  if(!lote)snapshot=JSON.stringify(S);
   itens.forEach(function(i){if(i.cat!==autoCat(i.nome,'outros',true))S.cfg.aprendido[norm(i.nome)]=i.cat;});
   var nota=d.id?notaPor(d.id):null,it=null;
   if(nota)it=S.items.filter(function(x){return x.nf===nota.id;})[0]||null;
@@ -6930,7 +6937,10 @@ function salvarNota(){
     it.cartao=null;it.compra=null;it.y=dt.getFullYear();it.m=dt.getMonth();it.day=dt.getDate();
     it.parcelas=[{v:total,p:true,pd:d.data}];
   }
+  if(lote)return true;
   salvar();docState=null;renderFormNota();renderTudo();toast('Nota salva: '+(nota.loja||'Compra'),true);
+  if(nfFilaConf){nfFila=nfFila.filter(function(x){return x.id!==nfFilaConf;});nfFilaConf=null;nfFilaGravar();renderFila();}
+  return true;
 }
 function excluirNota(id){
   var n=notaPor(id);if(!n)return;
@@ -9473,6 +9483,39 @@ var ACOES={
   'renda-del-mes':function(b,id){excluirRenda(id,'mes');},
   'renda-del-tudo':function(b,id){excluirRenda(id,'tudo');},
   'cartao-novo':function(){abrirFormCartao(null);},
+  'fila-aceitar-todas':function(){aceitarFila(nfFila.map(function(n){return n.id;}));},
+  'fila-aceitar-sel':function(){var ids=nfFila.filter(function(n){return n.sel!==false;}).map(function(n){return n.id;});if(!ids.length){toast('Marque ao menos uma nota.');return;}aceitarFila(ids);},
+  'fila-descartar-sel':function(){var q=nfFila.filter(function(n){return n.sel!==false;}).length;if(!q){toast('Marque ao menos uma nota.');return;}nfFila=nfFila.filter(function(n){return n.sel===false;});nfFilaGravar();renderFila();toast(q+(q===1?' nota descartada.':' notas descartadas.'));},
+  'fila-conferir':function(b,id,ds){var n=nfFila[+ds.i];if(!n)return;nfFilaConf=n.id;abrirFormNota({loja:n.loja,data:n.data,total:n.total,itens:n.itens});},
+  'fila-descartar':function(b,id,ds){var n=nfFila[+ds.i];if(!n)return;nfFila.splice(+ds.i,1);nfFilaGravar();renderFila();toast('Nota descartada.');},
+  'parc-form':function(){
+    var cs=cartoesCred(),h0=hoje0();
+    var opt='<option value="">Sem cartão (boleto, carnê, débito)</option>'+cs.map(function(c){return '<option value="'+c.id+'">'+esc(nomeExib(c))+'</option>';}).join('');
+    mostrarAcao('Informar parcelamento','<span class="mut">Para compra parcelada, fatura parcelada ou acordo. Só entra o que você informar aqui.</span>'
+      +'<label class="cl" style="margin-top:8px"><span>O que é</span><input class="tfield" id="pf-desc" type="text" autocomplete="off" placeholder="Ex.: Fatura Nubank parcelada"></label>'
+      +'<label class="cl" style="margin-top:8px"><span>Onde está</span><select class="tfield" id="pf-onde">'+opt+'</select></label>'
+      +'<div class="dupla" style="margin-top:8px"><label class="cl"><span>Valor da parcela (R$)</span><input class="tfield" id="pf-v" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off"></label><label class="cl"><span>Total de parcelas</span><input class="tfield" id="pf-n" type="text" inputmode="numeric" placeholder="10" autocomplete="off"></label></div>'
+      +'<div class="dupla" style="margin-top:8px"><label class="cl"><span>Parcelas já pagas</span><input class="tfield" id="pf-pagas" type="text" inputmode="numeric" placeholder="0" autocomplete="off"></label><label class="cl"><span>Vencimento da próxima</span><input class="tfield" id="pf-venc" type="date" value="'+iso(h0)+'"></label></div>'
+      +'<label class="cl" style="margin-top:8px"><span>Já paguei desta próxima parcela (opcional, R$)</span><input class="tfield" id="pf-parcial" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>'
+      +'<span class="mut">Com cartão, o vencimento define o mês da fatura da próxima parcela.</span>',
+      [{a:'parc-salvar',l:'Salvar parcelamento',cl:'pri'}],true);
+  },
+  'parc-salvar':function(){
+    var g=function(i){var e=$(i);return e?e.value.trim():'';};
+    var desc=g('pf-desc'),v=parseValor(g('pf-v')),n=parseInt(g('pf-n'),10)||0,pg=Math.max(0,parseInt(g('pf-pagas'),10)||0),dv=parseIso(g('pf-venc')),parc=parseValor(g('pf-parcial'))||0,cid=g('pf-onde');
+    if(!desc){toast('Diga o que é o parcelamento.');return;}
+    if(!(v>0)){toast('Informe o valor da parcela.');return;}
+    if(!(n>=2&&n<=120)){toast('O parcelamento precisa ter 2 parcelas ou mais.');return;}
+    if(pg>=n){toast('As parcelas pagas precisam ser menos que o total.');return;}
+    if(!dv||isNaN(dv.getTime())){toast('Informe o vencimento da próxima parcela.');return;}
+    if(parc<0||parc>=v)parc=0;
+    var ini=addMeses(dv.getFullYear(),dv.getMonth(),-pg),ps=[],i;
+    for(i=0;i<n;i++){var q={v:v,p:i<pg};if(i<pg)q.pd=iso(hoje0());if(i===pg&&parc>0)q.v=r2(v-parc);ps.push(q);}
+    snapshot=JSON.stringify(S);
+    var it={id:uid(),desc:desc,cat:(typeof autoCat==='function'?autoCat(desc):'outros')||'outros',y:ini.y,m:ini.m,day:dv.getDate(),conta:null,forma:cid?'credito':null,fp:null,cartao:cid||null,compra:iso(hoje0()),rec:null,nf:null,parcelas:ps,por:meuId(),em:Date.now()};
+    marcarAutor(it);S.items.push(it);salvar();renderTudo();fecharAcao();
+    toast('Parcelamento salvo: '+(n-pg)+' parcela'+(n-pg>1?'s':'')+' a pagar de '+brl.format(v)+'.',true);
+  },
   'cartao-salvar':function(){salvarCartao();},
   'cartao-cancelar':function(){$('f-cartao').classList.add('oculto');F.cartao=null;},
   'cartao-editar':function(b,id){abrirFormCartao(id);},
@@ -9527,7 +9570,7 @@ var ACOES={
   'nf-add':function(){if(!docState)return;docState.itens.push({nome:'',qtd:1,total:0,cat:'mercado'});renderFormNota();},
   'nf-del':function(b,id,ds){if(!docState)return;docState.itens.splice(+ds.i,1);renderFormNota();},
   'nf-salvar':function(){salvarNota();},
-  'nf-cancelar':function(){docState=null;renderFormNota();},
+  'nf-cancelar':function(){docState=null;nfFilaConf=null;renderFormNota();},
   'nota-editar':function(b,id){var n=notaPor(id);if(n)abrirFormNota(n);},
   'nota-del':function(b,id){excluirNota(id);},
   'meta-nova':function(){abrirFormMeta(null);},
@@ -9773,6 +9816,69 @@ iniciarCap();if(!(seg&&seg.bloquear))syncIniciar();
 setTimeout(proximaCarga,2500);
 setInterval(function(){if(SYNC.pronto&&garantirRec())salvar();renderAvisos();verificarAvisos();},60000);
 document.addEventListener('visibilitychange',function(){if(!document.hidden){renderTudo();verificarAvisos();}});
+/* ===== fila de notas: aceitar sem conferir (ou conferir uma a uma) ===== */
+var nfFila=[],nfFilaPag='conta',nfFilaConf=null;
+try{nfFila=JSON.parse(lsGet('contas-casa-nf-fila')||'[]');if(!Array.isArray(nfFila))nfFila=[];}catch(e){nfFila=[];}
+function nfFilaGravar(){try{lsSet('contas-casa-nf-fila',JSON.stringify(nfFila));}catch(e){}}
+function nfFilaAdd(d){
+  var itens=(d&&Array.isArray(d.itens)?d.itens:[]).filter(function(x){return x&&x.nome;}).map(function(x){return {nome:String(x.nome).trim(),qtd:nnum(x.qtd)>0?nnum(x.qtd):1,total:r2(nnum(x.total))};});
+  var total=nnum(d&&d.total)||r2(itens.reduce(function(a,i){return a+i.total;},0));
+  if(!itens.length||!(total>0))return false;
+  var loja=String(d.loja||'').trim(),base=autoCat(loja,d.tipo==='nota'?'mercado':'outros'),data=dataOk(d.data)||iso(hoje0());
+  itens.forEach(function(i){i.cat=autoCat(i.nome,base);});
+  var igual=function(x){return x.data===data&&norm(x.loja)===norm(loja)&&Math.abs(x.total-total)<0.005;};
+  if(nfFila.some(igual)||S.notas.some(igual))return false;
+  nfFila.push({id:uid(),loja:loja,data:data,total:total,itens:itens,sel:true});nfFilaGravar();return true;
+}
+async function lerImagensLote(files){
+  var arr=Array.prototype.slice.call(files).slice(0,12);if(!arr.length)return;
+  var box=$('doc-status');box.classList.remove('oculto');var add=0,ign=0,k;
+  try{
+    for(k=0;k<arr.length;k++){
+      box.innerHTML='<p style="margin:0">Lendo a nota '+(k+1)+' de '+arr.length+'…</p>';
+      var tx=await ocrImagens([arr[k]],function(i,n,p){box.innerHTML='<p style="margin:0">Lendo a nota '+(k+1)+' de '+arr.length+'… '+Math.round(p*100)+'%</p>';});
+      var d=tx.replace(/\s/g,'').length>=20?parseNotaTexto(tx):null;
+      if(d&&nfFilaAdd(d))add++;else ign++;
+    }
+  }catch(e){
+    box.innerHTML='<p style="margin:0 0 8px"><b>Não consegui ler todas.</b> '+esc(msgErroOCR(e))+'</p>';
+    renderFila();if(add)toast(add+' nota(s) foram para a fila antes do erro.');return;
+  }
+  box.classList.add('oculto');box.innerHTML='';renderFila();
+  toast(add+(add===1?' nota foi para a fila':' notas foram para a fila')+(ign?'. '+ign+' foto(s) não viraram nota (ilegível, sem itens ou repetida).':'.'));
+}
+function aceitarFila(ids){
+  var ok=0,pend=0,antes=JSON.stringify(S);
+  ids.forEach(function(id){
+    var n=nfFila.filter(function(x){return x.id===id;})[0];if(!n)return;
+    docState={id:null,loja:n.loja,data:n.data,pag:nfFilaPag,parc:1,totalLido:n.total,itens:n.itens.map(function(i){return {nome:i.nome,qtd:i.qtd,total:i.total,cat:i.cat};})};
+    if(salvarNota(true)){ok++;nfFila=nfFila.filter(function(x){return x.id!==id;});}else pend++;
+  });
+  docState=null;snapshot=antes;nfFilaGravar();salvar();renderFormNota();renderTudo();
+  toast(ok+(ok===1?' nota aceita':' notas aceitas')+(pend?'. '+pend+' precisa de conferência (falta valor ou data).':'.'),true);
+}
+function renderFila(){
+  var box=$('nf-fila'),lt=$('nf-modo-lote');
+  if(lt)lt.checked=lsGet('contas-casa-nf-lote')==='1';
+  if(!box)return;
+  if(!nfFila||!nfFila.length){box.innerHTML='';return;}
+  var cards=cartoesCred().map(function(c){return '<option value="'+c.id+'"'+(c.id===nfFilaPag?' selected':'')+'>Cartão '+esc(nomeExib(c))+'</option>';}).join('');
+  var h='<div class="bx" style="margin:0 0 12px"><h3>Notas para aceitar ('+nfFila.length+')</h3><p class="mut" style="margin:0 0 8px">Aceite sem conferir, ou toque em Conferir para analisar uma delas.</p>'
+    +'<label class="cl"><span>Pago com (vale para as aceitas sem conferir, 1 parcela)</span><select class="tfield" id="nf-fila-pag"><option value="conta">Conta, PIX ou dinheiro</option>'+cards+'</select></label>'
+    +'<div class="edrow" style="margin:8px 0"><button class="btn pri" data-action="fila-aceitar-todas">Aceitar todas</button><button class="btn" data-action="fila-aceitar-sel">Aceitar marcadas</button><button class="btn" data-action="fila-descartar-sel">Descartar marcadas</button></div>';
+  nfFila.forEach(function(n,i){
+    h+='<div class="rw" style="align-items:center"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-fila-sel="'+i+'"'+(n.sel!==false?' checked':'')+'><span>'+esc(n.loja||'Compra')+' <small class="mut">'+fmtData(parseIso(n.data))+' · '+n.itens.length+(n.itens.length===1?' item':' itens')+'</small></span></label><b class="nm">'+brl.format(n.total)+'</b></div>'
+      +'<div class="edrow" style="margin:0 0 8px"><button class="btn sm" data-action="fila-conferir" data-i="'+i+'">Conferir</button><button class="btn sm" data-action="fila-descartar" data-i="'+i+'">Descartar</button></div>';
+  });
+  box.innerHTML=h+'</div>';
+}
+document.addEventListener('change',function(e){
+  var t=e.target;if(!t)return;
+  if(t.id==='nf-modo-lote'){lsSet('contas-casa-nf-lote',t.checked?'1':'0');toast(t.checked?'Cada foto vira uma nota na fila.':'As fotos voltam a formar uma nota só.');}
+  else if(t.id==='nf-fila-pag'){nfFilaPag=t.value||'conta';}
+  else if(t.hasAttribute&&t.hasAttribute('data-fila-sel')){var n=nfFila[+t.getAttribute('data-fila-sel')];if(n){n.sel=t.checked;nfFilaGravar();}}
+});
+
 try{if(padronizarNomes())salvar();}catch(e){}
 renderTudo();
 renderMosaico();
