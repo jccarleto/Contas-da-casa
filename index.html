@@ -1162,7 +1162,7 @@ var MES3=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez
 var brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 var compacto;try{compacto=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});}catch(e){compacto=brl;}
 var KEY='contas-casa-v3', KEY_V1='contas-casa-v1';
-var APP_VERSAO='2026-12-03 · dez-40 (fila de notas para aceitar sem conferir)';
+var APP_VERSAO='2026-12-03 · dez-41 (cartão e conta corrente separados, limite sem lançamentos)';
 var agora=new Date();
 var view={y:agora.getFullYear(),m:agora.getMonth()};
 var avisosAbertos=true;
@@ -1585,9 +1585,9 @@ function ancoraNota(c){
   return '<p class="mut" style="margin:4px 0 0">Limite do banco informado '+(d<=0?'hoje':d===1?'ontem':'há '+d+' dias')+(d>7?'. Hora de atualizar.':'.')+'</p>';
 }
 function usadoCartao(c){
-  /* Limite manual: só vale o que você informa (limite disponível ou valor usado). Nenhum lançamento é descontado. */
-  if(c.dispInf&&typeof c.dispInf.v==='number'&&c.dispInf.data)return r2(c.limite-c.dispInf.v);
-  return r2(num(c.ajuste));
+  /* Limite manual: vale só o limite disponível que você informou. Lançamentos, ajustes e contas não entram. */
+  if(c.dispInf&&typeof c.dispInf.v==='number'&&c.dispInf.v>=0&&c.dispInf.data)return r2(Math.max(0,c.limite-c.dispInf.v));
+  return 0;
 }
 var BANDEIRAS=['Visa','Mastercard','Elo','Hipercard','American Express','Outra'];
 function cartoesCred(){return S.cartoes.filter(function(c){return c.tipo!=='debito';});}
@@ -1689,7 +1689,7 @@ function linhas(y,m){
     var c=x.it.cartao?cartaoPor(x.it.cartao):null;
     if(c){
       var cm=addMeses(x.it.y,x.it.m,x.i),key=c.id+':'+ymKey(cm.y,cm.m);
-      if(!fat[key]){fat[key]={kind:'f',card:c,key:key,d:x.d,itens:[],v:0,paid:true,desc:'Fatura '+c.nome,pd:''};rows.push(fat[key]);}
+      if(!fat[key]){fat[key]={kind:'f',card:c,key:key,d:x.d,itens:[],v:0,paid:true,desc:'Fatura '+nomeExib(c),pd:''};rows.push(fat[key]);}
       var f=fat[key];f.itens.push(x);f.v=r2(f.v+x.p.v);f.soma=f.v;
       if(!x.p.p)f.paid=false;else if(x.p.pd&&(!f.pd||x.p.pd<f.pd))f.pd=x.p.pd;
     }else rows.push({kind:'p',it:x.it,i:x.i,p:x.p,d:x.d,v:x.p.v,paid:x.p.p,desc:x.it.desc,pd:x.p.pd||''});
@@ -1710,7 +1710,7 @@ function faturaPorKey(key){
     if(!p.p)paid=false;else if(p.pd&&(!pd||p.pd<pd))pd=p.pd;
   });
   var mv=c.fman&&c.fman[pp[1]];
-  return {kind:'f',card:c,key:key,itens:itens,v:mv!=null?mv:r2(v),soma:r2(v),man:mv!=null,paid:itens.length>0&&paid,d:vencFatura(c,cm.y,cm.m),desc:(c.fdesc&&c.fdesc[pp[1]])||('Fatura '+c.nome),pd:pd};
+  return {kind:'f',card:c,key:key,itens:itens,v:mv!=null?mv:r2(v),soma:r2(v),man:mv!=null,paid:itens.length>0&&paid,d:vencFatura(c,cm.y,cm.m),desc:(c.fdesc&&c.fdesc[pp[1]])||('Fatura '+nomeExib(c)),pd:pd};
 }
 function statusRow(x){if(x.kind==='p'&&x.p&&x.p.tr)return 'transferida';if(x.paid)return 'paga';var n=diasAte(x.d);return n<0?'atrasada':n===0?'hoje':n===1?'amanha':'pendente';}
 function resumoMes(y,m){
@@ -7220,11 +7220,16 @@ function htmlResumoCartoes(){
       function qt(n){return n+(n>1?' compras':' compra');}
       var la=a&&a.itens.length?'Vence '+fmtCurta(a.d)+': <b>'+brl.format(a.v)+'</b> ('+qt(a.itens.length)+(a.paid?', paga':'')+')':'Sem fatura neste mês';
       var lb=b&&b.itens.length?'Próxima, vence '+fmtCurta(b.d)+': <b>'+brl.format(b.v)+'</b> ('+qt(b.itens.length)+')':'Próxima fatura vazia';
-      h+='<li><div class="r1"><span>'+esc(c.nome)+'</span><b>livre '+brl.format(limiteLivre(c))+'</b></div><small>'+la+'<br>'+lb+'</small></li>';
+      h+='<li><div class="r1"><span>'+esc(nomeExib(c))+'</span><b>livre '+brl.format(limiteLivre(c))+'</b></div><small>Limite do cartão: '+brl.format(c.limite)+'<br>'+la+'<br>'+lb+'</small></li>';
     });
     h+='</ul></div>';
   }
-  var ce=cePainel();if(ce)h+='<div class="bloco"><h3>Conta corrente</h3>'+ce+'</div>';
+  if(S.contas.length){
+    h+='<div class="bloco"><h3>Conta corrente (separada dos cartões)</h3><p class="mut" style="margin:0 0 6px">O limite da conta é do banco (cheque especial). Ele nunca se soma ao limite do cartão.</p><ul class="linhas">';
+    S.contas.forEach(function(c){h+='<li><div class="r1"><span>'+esc(nomeExib(c))+'</span><b>saldo '+brl.format(c.saldo)+'</b></div><small>'+(c.limite>0?'Limite do banco: '+brl.format(c.limite)+(c.saldo<0?' · usando '+brl.format(-c.saldo):''):'Sem limite informado')+'</small></li>';});
+    h+='</ul></div>';
+  }
+  var ce=cePainel();if(ce)h+='<div class="bloco"><h3>Cheque especial</h3>'+ce+'</div>';
   return h;
 }
 function htmlRepetidos(){
