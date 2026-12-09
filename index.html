@@ -306,6 +306,10 @@ details.bk .btn{margin-top:10px}
 .ag-det .lin button{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;font-size:.88rem;font-weight:500;white-space:nowrap}
 .ag-det .lin small{color:var(--muted)}
 .ag-det .lin b{font-variant-numeric:tabular-nums}
+.hojep .lin,.avisos .lin,.ag-det .lin{flex-wrap:wrap}
+.hojep .lin>span:first-child,.avisos .lin>span:first-child,.ag-det .lin>span:first-child{flex:1 1 12rem;min-width:0}
+.lin .lbt{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.hp-nota{margin:0 0 6px;color:var(--muted);font-size:.85rem}
 .bql{margin-top:6px}
 .bq-it{background:var(--paper);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:8px}
 .bq-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
@@ -1162,7 +1166,7 @@ var MES3=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez
 var brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 var compacto;try{compacto=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});}catch(e){compacto=brl;}
 var KEY='contas-casa-v3', KEY_V1='contas-casa-v1';
-var APP_VERSAO='2026-12-03 · dez-41 (cartão e conta corrente separados, limite sem lançamentos)';
+var APP_VERSAO='2026-12-03 · dez-42 (painel de hoje sem distorção, atrasadas por mês)';
 var agora=new Date();
 var view={y:agora.getFullYear(),m:agora.getMonth()};
 var avisosAbertos=true;
@@ -2967,13 +2971,13 @@ function linhaHoje(y,tipo){
   var sub=y.kind==='f'?y.itens.length+(y.itens.length>1?' compras':' compra'):(y.it.rec?'mensal':(y.it.parcelas.length>1?(y.i+1)+'/'+y.it.parcelas.length:''));
   if(tipo==='atraso'){var n=-diasAte(y.d);sub+=' · venceu '+fmtCurta(y.d)+(n>1?' ('+n+' dias)':'');}
   var levar=(tipo==='atraso'&&y.kind==='p'&&!y.it.cartao&&!y.it.per)?'<button data-action="transferir" data-id="'+y.it.id+'" data-i="'+y.i+'" aria-label="Levar '+esc(y.desc)+' para o próximo mês">Levar p/ próximo mês</button>':'';
-  return '<div class="lin"><span>'+esc(y.desc)+' <small>'+sub+'</small> · <b>'+brl.format(y.v)+'</b></span><button '+acao+' aria-label="Marcar '+esc(y.desc)+' como paga">Paguei</button>'+levar+'</div>';
+  return '<div class="lin"><span>'+esc(y.desc)+' <small>'+sub+'</small> · <b>'+brl.format(y.v)+'</b></span><div class="lbt"><button '+acao+' aria-label="Marcar '+esc(y.desc)+' como paga">Paguei</button>'+levar+'</div></div>';
 }
 function renderHoje(){
   var box=$('hoje-painel');if(!box)return;
   var h=hoje0(),atr=atrasadasLista(),hj=venceEm(0),am=venceEm(1);
   var rec=rendasMes(h.getFullYear(),h.getMonth()).filter(function(x){return !x.got&&ymd(x.d)===ymd(h);});
-  var gr=[{cl:'atraso',t:'Atrasadas (não entram nos totais do mês)',ic:ICO.alert,l:atr},{cl:'hoje',t:'Vence hoje',ic:ICO.bell,l:hj},{cl:'amanha',t:'Vence amanhã',ic:ICO.clock,l:am}].filter(function(x){return x.l.length;});
+  var gr=[{cl:'atraso',t:'Atrasadas',ic:ICO.alert,l:atr.filter(function(y){return y.d.getFullYear()===h.getFullYear()&&y.d.getMonth()===h.getMonth();})},{cl:'atraso',t:'Atrasadas de meses anteriores',nota:'Não entram nos totais do mês. Marque como paga ou leve para o próximo mês.',ic:ICO.alert,l:atr.filter(function(y){return !(y.d.getFullYear()===h.getFullYear()&&y.d.getMonth()===h.getMonth());})},{cl:'hoje',t:'Vence hoje',ic:ICO.bell,l:hj},{cl:'amanha',t:'Vence amanhã',ic:ICO.clock,l:am}].filter(function(x){return x.l.length;});
   var n=gr.reduce(function(a,x){return a+x.l.length;},0),resta=6,nivel='ok',html='';
   if(atr.length||hj.length)nivel='bad';else if(am.length)nivel='warn';
   html+='<div class="hp-cab"><b>O que fazer hoje</b><small>'+fmtCurta(h)+'</small></div>';
@@ -2981,7 +2985,7 @@ function renderHoje(){
     if(resta<=0)return;
     var tot=r2(x.l.reduce(function(a,y){return a+y.v;},0)),vis=x.l.slice(0,resta);
     resta-=vis.length;
-    html+='<div class="grupo"><h3 class="'+x.cl+'">'+x.ic+x.t+' · '+brl.format(tot)+'</h3>'+vis.map(function(y){return linhaHoje(y,x.cl);}).join('')+'</div>';
+    html+='<div class="grupo"><h3 class="'+x.cl+'">'+x.ic+x.t+' · '+brl.format(tot)+'</h3>'+(x.nota?'<p class="hp-nota">'+x.nota+'</p>':'')+vis.map(function(y){return linhaHoje(y,x.cl);}).join('')+'</div>';
   });
   var vistas=6-resta;
   if(n>vistas)html+='<p class="hp-mais">e mais '+(n-vistas)+(n-vistas>1?' contas':' conta')+' na lista do mês, logo abaixo.</p>';
@@ -4547,7 +4551,7 @@ function renderAvisos(){
       var acao=y.kind==='f'?'data-action="fat-toggle" data-key="'+esc(y.key)+'"':'data-action="toggle" data-id="'+y.it.id+'" data-i="'+y.i+'"';
       var sub=y.kind==='f'?y.itens.length+(y.itens.length>1?' compras':' compra'):(y.it.rec?'mensal':(y.it.parcelas.length>1?(y.i+1)+'/'+y.it.parcelas.length:''));
       var levar='';
-  return '<div class="lin"><span>'+esc(y.desc)+' <small>'+sub+'</small> · <b>'+brl.format(y.v)+'</b></span><button '+acao+' aria-label="Marcar '+esc(y.desc)+' como paga">Paguei</button>'+levar+'</div>';
+  return '<div class="lin"><span>'+esc(y.desc)+' <small>'+sub+'</small> · <b>'+brl.format(y.v)+'</b></span><div class="lbt"><button '+acao+' aria-label="Marcar '+esc(y.desc)+' como paga">Paguei</button>'+levar+'</div></div>';
     }).join('')+'</div>';
   }).join('');
   box.classList.remove('oculto');
