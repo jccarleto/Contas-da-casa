@@ -1054,6 +1054,7 @@ html[data-anim="1"] .tile:active,html[data-anim="1"] .btn:active,html[data-anim=
         <button class="btn" data-action="cap-diag">Ativar leitura por foto</button>
       </div>
       <label class="auto" style="display:block;margin:8px 0"><input type="checkbox" id="nf-modo-lote"> Cada foto é uma nota separada (vai para a fila, onde você aceita sem conferir)</label>
+      <label class="auto" style="display:block;margin:8px 0"><input type="checkbox" id="nf-auto"> Salvar direto as notas lidas, sem fila e sem conferir</label>
       <div id="cap-diag" class="bx oculto" aria-live="polite"></div>
       <input type="file" id="in-cam" accept="image/*" capture="environment" hidden>
       <input type="file" id="in-gal" accept="image/*" multiple hidden>
@@ -1154,8 +1155,8 @@ html[data-anim="1"] .tile:active,html[data-anim="1"] .btn:active,html[data-anim=
 <datalist id="nomes-padrao"><option value="Caixa CC"><option value="Caixa crédito"><option value="Nubank Jean"><option value="Nubank Aline"><option value="Mercado Pago"><option value="Carrefour"><option value="Senf Stok"></datalist>
 <script>
 /* ===== CONFIGURAÇÃO DA NUVEM (Google Drive via Apps Script) ===== */
-const API_URL = '';        // cole aqui a URL /exec da implantação do Codigo.gs
-const CHAVE_SECRETA = '';  // a mesma CHAVE_SECRETA que está no Codigo.gs
+const API_URL = (function(){try{return window.localStorage.getItem('contas-casa-api-url')||'';}catch(e){return '';}})(); /* ligue em Ajustes > Backup dos dados */
+const CHAVE_SECRETA = (function(){try{return window.localStorage.getItem('contas-casa-api-chave')||'';}catch(e){return '';}})();
 const LINK_PUBLICO = '';   // endereço (https) onde você hospedar este HTML; usado em Compartilhar e Copiar link
 /* ================================================================ */
 (function(){
@@ -1166,7 +1167,7 @@ var MES3=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez
 var brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 var compacto;try{compacto=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});}catch(e){compacto=brl;}
 var KEY='contas-casa-v3', KEY_V1='contas-casa-v1';
-var APP_VERSAO='2026-12-03 · dez-42 (painel de hoje sem distorção, atrasadas por mês)';
+var APP_VERSAO='2026-12-03 · dez-43 (backup no Google Drive, notas em lote por padrão)';
 var agora=new Date();
 var view={y:agora.getFullYear(),m:agora.getMonth()};
 var avisosAbertos=true;
@@ -4972,7 +4973,7 @@ var SYNC={db:API_OK,user:null,estado:'off',escrita:true,timer:null,enviando:fals
 var SYNC_ESPERA=API_OK;
 function syncMsg(){
   var e=SYNC.estado,q=SYNC.quando?' Última gravação às '+new Date(SYNC.quando).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.':'';
-  if(!API_OK)return 'Nuvem desligada: os dados ficam só neste aparelho. Para ligar, preencha API_URL e CHAVE_SECRETA no topo do script do arquivo HTML.';
+  if(!API_OK)return 'Nuvem desligada: os dados ficam só neste aparelho. Para ligar o backup no Google Drive, use Ajustes > Backup dos dados.';
   if(e==='on')return 'Sincronizado com o seu Google Drive.'+q;
   if(e==='enviando')return 'Salvando no Drive…';
   if(e==='erro')return 'Offline ou sem resposta do Drive. Seus dados continuam salvos neste aparelho e sobem na próxima mudança ou ao tocar em Forçar sincronização.';
@@ -5111,7 +5112,7 @@ function syncEnviar(){
   });
 }
 function syncForcar(){
-  if(!API_OK){toast('Nuvem desligada. Preencha API_URL e CHAVE_SECRETA no topo do script.');return;}
+  if(!API_OK){toast('Nuvem desligada. Ligue em Ajustes > Backup dos dados.');return;}
   toast('Sincronizando…');setSync('enviando');
   clearTimeout(SYNC.timer);SYNC.timer=null;
   SYNC.verificado=false;
@@ -6765,7 +6766,7 @@ function msgErroOCR(e){
   return 'Não consegui ler agora. Tente outra foto, mais nítida e inteira, ou cole o texto.';
 }
 async function lerImagens(files){
-  if(lsGet('contas-casa-nf-lote')==='1')return lerImagensLote(files);
+  if(lsGet('contas-casa-nf-lote')!=='0')return lerImagensLote(files);
   var arr=Array.prototype.slice.call(files).slice(0,3);if(!arr.length)return;
   var box=$('doc-status');box.classList.remove('oculto');
   box.innerHTML='<p style="margin:0">Carregando o leitor de fotos (só na primeira vez, precisa de internet)…</p>';
@@ -6835,8 +6836,10 @@ async function lerTexto(){
   if(t.length<15){toast('Cole o texto completo do documento.');return;}
   var partes=t.split(/\n\s*-{3,}\s*\n/).map(function(x){return x.trim();}).filter(function(x){return x.length>=15;});
   if(partes.length>1){
-    var ad=0;partes.forEach(function(x){var dd=parseNotaTexto(x);if(dd&&nfFilaAdd(dd))ad++;});
-    $('nf-texto').value='';$('nf-texto-box').classList.add('oculto');renderFila();
+    var ad=0,ant2=nfFila.length;partes.forEach(function(x){var dd=parseNotaTexto(x);if(dd&&nfFilaAdd(dd))ad++;});
+    $('nf-texto').value='';$('nf-texto-box').classList.add('oculto');
+    if(lsGet('contas-casa-nf-auto')==='1'&&nfFila.length>ant2){aceitarFila(nfFila.slice(ant2).map(function(n){return n.id;}));return;}
+    renderFila();
     toast(ad?ad+(ad===1?' nota foi para a fila.':' notas foram para a fila.'):'Não encontrei notas com itens nesse texto.');return;
   }
   var d=parseNotaTexto(t);
@@ -6974,8 +6977,11 @@ var bkAbertura=false;
 function pedirBackupAbertura(){
   if(bkAbertura)return;bkAbertura=true;
   if(!temDados())return;
+  if(API_OK)return; /* com o Google Drive ligado, o backup é automático */
+  if(Date.now()<(+lsGet('contas-casa-bkp-soneca')||0))return;
+  lsSet('contas-casa-bkp-soneca',String(Date.now()+12*3600*1000));
   var ult=+lsGet(KEY_BKP)||0,q=ult?'Último backup em arquivo: '+new Date(ult).toLocaleDateString('pt-BR')+'.':'Você ainda não salvou um backup em arquivo.';
-  mostrarAcao('Salvar backup no celular?',q+' O arquivo vai para a pasta de Downloads do aparelho.',[{a:'bk-abertura',l:'Salvar backup agora'}],true);
+  mostrarAcao('Salvar backup no Google Drive?',q+' Toque em Salvar e escolha Google Drive (ou Arquivos). Para o backup ser automático, ligue o Drive em Ajustes.',[{a:'bk-abertura',l:'Salvar backup agora'},{a:'abrir-nuvem-config',l:'Ligar backup automático'}],true);
 }
 function percorrerInicioMes(aplicar){
   var h=hoje0(),dp=new Date(h.getFullYear(),h.getMonth(),1),kAtual=ymKey(h.getFullYear(),h.getMonth()),o={parc:0,rec:0};
@@ -7321,6 +7327,11 @@ function renderAjustes(){
   A('<div class="bx"><h3>Backup dos dados</h3><p class="mut">'+(SYNC.db?'Os dados ficam neste aparelho e no seu Google Drive, que também guarda uma cópia. ':'Os dados ficam só neste aparelho e navegador. Se o navegador limpar o armazenamento, eles se perdem. ')+'Último backup em arquivo: <b>'+(ult?fmtCurta(new Date(ult)):'nunca')+'</b>.</p>'
     +'<div class="edrow"><button class="btn pri" data-action="bk-json">Salvar backup (.json)</button><button class="btn" data-action="bk-arquivo">Restaurar de um arquivo</button><button class="btn" data-action="ir-nuvem">Nuvem e compartilhar</button></div>'
     +'<label class="auto " style="margin:12px 0 0;color:var(--ink);display:block"><input type="checkbox" id="aj-bk-saida"'+(lsGet('contas-casa-bkp-saida')!=='off'?' checked':'')+'> Pedir backup ao sair do app (quando houver mudanças)</label><p class="mut" style="margin:6px 0 0">O navegador do celular não deixa gravar arquivo sozinho, nem perguntar no instante em que você fecha. Por isso, ao sair, o app marca que falta backup e pergunta assim que você voltar.</p>'
+    +'<h3 style="margin-top:16px">Backup automático no Google Drive</h3>'
+    +'<p class="mut" style="margin:0 0 8px">'+(API_OK?'Ligado. Os dados são enviados ao seu Google Drive a cada mudança.':'Desligado. Cole abaixo a URL e a chave do seu Apps Script (Codigo.gs). Ficam só neste aparelho, fora do arquivo público.')+'</p>'
+    +'<label class="cl"><span>URL do Apps Script (termina em /exec)</span><input class="tfield" id="cl-url" type="url" autocomplete="off" autocapitalize="none" value="'+esc(API_URL)+'" placeholder="https://script.google.com/macros/s/.../exec"></label>'
+    +'<label class="cl" style="margin-top:8px"><span>Chave secreta</span><input class="tfield" id="cl-chave" type="password" autocomplete="off" autocapitalize="none" placeholder="'+(CHAVE_SECRETA?'já informada (deixe vazio para manter)':'a mesma do Codigo.gs')+'"></label>'
+    +'<div class="edrow"><button class="btn pri" data-action="cloud-ligar">'+(API_OK?'Atualizar':'Ligar')+'</button>'+(API_OK?'<button class="btn" data-action="cloud-desligar">Desligar</button>':'')+'</div>'
     +'<input type="file" id="bk-file" class="oculto" accept=".json,application/json" aria-label="Arquivo de backup">'
     +'<h3 style="margin-top:16px">Exportar para planilha</h3><p class="mut" style="margin:0">Excel com contas e parcelas, receitas e resumo mensal. O .csv traz só as contas.</p>'
     +'<div class="edrow"><button class="btn" data-action="bk-xlsx">Exportar Excel (.xlsx)</button><button class="btn" data-action="bk-csv">Exportar gastos (.csv)</button></div>'
@@ -9497,6 +9508,18 @@ var ACOES={
   'fila-descartar-sel':function(){var q=nfFila.filter(function(n){return n.sel!==false;}).length;if(!q){toast('Marque ao menos uma nota.');return;}nfFila=nfFila.filter(function(n){return n.sel===false;});nfFilaGravar();renderFila();toast(q+(q===1?' nota descartada.':' notas descartadas.'));},
   'fila-conferir':function(b,id,ds){var n=nfFila[+ds.i];if(!n)return;nfFilaConf=n.id;abrirFormNota({loja:n.loja,data:n.data,total:n.total,itens:n.itens});},
   'fila-descartar':function(b,id,ds){var n=nfFila[+ds.i];if(!n)return;nfFila.splice(+ds.i,1);nfFilaGravar();renderFila();toast('Nota descartada.');},
+  'cloud-ligar':function(){
+    var u=($('cl-url')||{value:''}).value.trim(),k=($('cl-chave')||{value:''}).value.trim()||CHAVE_SECRETA;
+    if(!/^https:\/\/script\.google\.com\/.+\/exec/i.test(u)){toast('A URL precisa ser a do Apps Script e terminar em /exec.');return;}
+    if(k.length<8){toast('Informe a chave secreta (a mesma do Codigo.gs).');return;}
+    try{window.localStorage.setItem('contas-casa-api-url',u);window.localStorage.setItem('contas-casa-api-chave',k);}catch(e){toast('Não consegui guardar neste navegador.');return;}
+    toast('Backup no Google Drive ligado. Reabrindo o app…');setTimeout(function(){location.reload();},900);
+  },
+  'cloud-desligar':function(){
+    try{window.localStorage.removeItem('contas-casa-api-url');window.localStorage.removeItem('contas-casa-api-chave');}catch(e){}
+    toast('Backup no Google Drive desligado. Reabrindo o app…');setTimeout(function(){location.reload();},900);
+  },
+  'abrir-nuvem-config':function(){fecharAcao();abrirAjustes();},
   'parc-form':function(){
     var cs=cartoesCred(),h0=hoje0();
     var opt='<option value="">Sem cartão (boleto, carnê, débito)</option>'+cs.map(function(c){return '<option value="'+c.id+'">'+esc(nomeExib(c))+'</option>';}).join('');
@@ -9841,7 +9864,7 @@ function nfFilaAdd(d){
 }
 async function lerImagensLote(files){
   var arr=Array.prototype.slice.call(files).slice(0,12);if(!arr.length)return;
-  var box=$('doc-status');box.classList.remove('oculto');var add=0,ign=0,k;
+  var box=$('doc-status');box.classList.remove('oculto');var add=0,ign=0,k,antes=nfFila.length;
   try{
     for(k=0;k<arr.length;k++){
       box.innerHTML='<p style="margin:0">Lendo a nota '+(k+1)+' de '+arr.length+'…</p>';
@@ -9853,7 +9876,9 @@ async function lerImagensLote(files){
     box.innerHTML='<p style="margin:0 0 8px"><b>Não consegui ler todas.</b> '+esc(msgErroOCR(e))+'</p>';
     renderFila();if(add)toast(add+' nota(s) foram para a fila antes do erro.');return;
   }
-  box.classList.add('oculto');box.innerHTML='';renderFila();
+  box.classList.add('oculto');box.innerHTML='';
+  if(lsGet('contas-casa-nf-auto')==='1'&&nfFila.length>antes){aceitarFila(nfFila.slice(antes).map(function(n){return n.id;}));return;}
+  renderFila();var fb=$('nf-fila');if(fb&&fb.scrollIntoView)fb.scrollIntoView({behavior:'smooth',block:'start'});
   toast(add+(add===1?' nota foi para a fila':' notas foram para a fila')+(ign?'. '+ign+' foto(s) não viraram nota (ilegível, sem itens ou repetida).':'.'));
 }
 function aceitarFila(ids){
@@ -9868,7 +9893,8 @@ function aceitarFila(ids){
 }
 function renderFila(){
   var box=$('nf-fila'),lt=$('nf-modo-lote');
-  if(lt)lt.checked=lsGet('contas-casa-nf-lote')==='1';
+  if(lt)lt.checked=lsGet('contas-casa-nf-lote')!=='0';
+  var au=$('nf-auto');if(au)au.checked=lsGet('contas-casa-nf-auto')==='1';
   if(!box)return;
   if(!nfFila||!nfFila.length){box.innerHTML='';return;}
   var cards=cartoesCred().map(function(c){return '<option value="'+c.id+'"'+(c.id===nfFilaPag?' selected':'')+'>Cartão '+esc(nomeExib(c))+'</option>';}).join('');
@@ -9883,7 +9909,8 @@ function renderFila(){
 }
 document.addEventListener('change',function(e){
   var t=e.target;if(!t)return;
-  if(t.id==='nf-modo-lote'){lsSet('contas-casa-nf-lote',t.checked?'1':'0');toast(t.checked?'Cada foto vira uma nota na fila.':'As fotos voltam a formar uma nota só.');}
+  if(t.id==='nf-auto'){lsSet('contas-casa-nf-auto',t.checked?'1':'0');toast(t.checked?'As notas lidas serão salvas direto, sem conferir.':'As notas lidas vão para a fila para você aceitar.');}
+  else if(t.id==='nf-modo-lote'){lsSet('contas-casa-nf-lote',t.checked?'1':'0');toast(t.checked?'Cada foto vira uma nota na fila.':'As fotos voltam a formar uma nota só.');}
   else if(t.id==='nf-fila-pag'){nfFilaPag=t.value||'conta';}
   else if(t.hasAttribute&&t.hasAttribute('data-fila-sel')){var n=nfFila[+t.getAttribute('data-fila-sel')];if(n){n.sel=t.checked;nfFilaGravar();}}
 });
@@ -9902,12 +9929,14 @@ verificarAvisos();
   function limpar(){try{window.localStorage.removeItem(K_PEND);}catch(e){}}
   function marcar(){if(ativo()&&pendente())lsSet(K_PEND,String(Date.now()));}
   function perguntar(){
-    if(!ativo()||!lsGet(K_PEND))return;
+    if(!ativo()||!lsGet(K_PEND)||API_OK)return;
+    if(Date.now()<(+lsGet('contas-casa-bkp-soneca')||0))return;
     if(!pendente()){limpar();return;}
     try{
       var cx=document.getElementById('acao');
       if(cx&&!cx.classList.contains('oculto')&&cx.innerHTML.indexOf('backup')>-1)return;
-      mostrarAcao('Salvar backup antes de sair?','Você mexeu nos dados desde o último backup em arquivo. Toque para salvar no celular (Arquivos, Drive ou WhatsApp).',[{a:'bk-abertura',l:'Salvar backup agora'}],true);
+      lsSet('contas-casa-bkp-soneca',String(Date.now()+12*3600*1000));
+      mostrarAcao('Salvar backup no Google Drive?','Você mexeu nos dados desde o último backup em arquivo. Toque em Salvar e escolha Google Drive (ou Arquivos). Para ser automático, ligue o Drive em Ajustes.',[{a:'bk-abertura',l:'Salvar backup agora'},{a:'abrir-nuvem-config',l:'Ligar backup automático'}],true);
     }catch(e){}
   }
   document.addEventListener('visibilitychange',function(){if(document.hidden)marcar();else setTimeout(perguntar,500);});
