@@ -1167,7 +1167,20 @@ var MES3=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez
 var brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 var compacto;try{compacto=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});}catch(e){compacto=brl;}
 var KEY='contas-casa-v3', KEY_V1='contas-casa-v1';
-var APP_VERSAO='2026-12-03 · dez-46 (unir cartões repetidos)';
+var APP_VER='dez-47',APP_DATA='2026-12-15',APP_VERSAO=APP_DATA+' · '+APP_VER;
+var NOVIDADES=[
+ {v:'dez-47',t:['Ajustes > Sobre o app: versão, data da atualização e esta lista de novidades.']},
+ {v:'dez-46',t:['Unir cartões repetidos (aba Cartões): junta os lançamentos e exclui os repetidos.','A busca do cartão Caixa deixou de criar um cartão repetido.']},
+ {v:'dez-45',t:['A lista de Parcelas mostra só parcelamentos de 2 parcelas ou mais, sem contas recorrentes.']},
+ {v:'dez-44',t:['Ao pagar uma fatura, você diz quanto foi pago e parcela o restante (valor por mês e quantas vezes).']},
+ {v:'dez-43',t:['Backup automático no Google Drive, ligado em Ajustes > Backup e dados.','O aviso de backup aparece no máximo a cada 12 horas.','Várias fotos de notas viram várias notas, com opção de salvar direto.']},
+ {v:'dez-42',t:['O painel O que fazer hoje ficou sem distorção.','Atrasadas separadas: as do mês entram nos totais, as de meses anteriores não.']},
+ {v:'dez-41',t:['Cartão e conta corrente aparecem separados, com limites que nunca se somam.','Nenhum lançamento desconta do limite do cartão.']},
+ {v:'dez-40',t:['Fila de notas: aceite todas ou algumas sem abrir e editar.']},
+ {v:'dez-39',t:['Limite do cartão manual.','Botão Informar parcelamento.','Conta de 1 parcela não é tratada como parcela.']},
+ {v:'dez-38',t:['Como foi pago em etapas (forma, depois conta ou cartão), com opção de adicionar na hora.']},
+ {v:'dez-37',t:['Nomes resumidos de contas e cartões, com memória.']}
+];
 var agora=new Date();
 var view={y:agora.getFullYear(),m:agora.getMonth()};
 var avisosAbertos=true;
@@ -5010,6 +5023,11 @@ var PASSOS_ICONE={
   pc:{n:'Computador',p:['Abra o app no <b>Chrome</b> ou no <b>Edge</b>.','No Chrome: menu <b>⋮</b> → <b>Transmitir, salvar e compartilhar</b> → <b>Criar atalho…</b>. No Edge: <b>Configurações e mais</b> → <b>Aplicativos</b> → <b>Instalar este site como um aplicativo</b>.','Marque <b>Abrir como janela</b> e clique em <b>Criar</b>. O ícone aparece na área de trabalho.']}
 };
 function diagLocal(){try{window.localStorage.setItem('contas-casa-teste','1');var ok=window.localStorage.getItem('contas-casa-teste')==='1';window.localStorage.removeItem('contas-casa-teste');return ok;}catch(e){return false;}}
+function htmlSobre(){
+  var h='<div class="bx"><h3>Sobre o app</h3><div class="rw"><span class="mut">Versão</span><b class="nm">'+esc(APP_VER)+'</b></div><div class="rw"><span class="mut">Atualizada em</span><b class="nm">'+fmtData(parseIso(APP_DATA))+'</b></div><div class="edrow"><button class="btn pri" data-action="app-recarregar">Atualizar agora</button></div></div>';
+  h+='<div class="bx"><h3>O que há de novo</h3>'+NOVIDADES.map(function(n,i){return '<details'+(i<2?' open':'')+'><summary><b>'+esc(n.v)+'</b> <span class="mut">'+(i===0?fmtData(parseIso(APP_DATA)):'dez/2026')+'</span></summary><ul style="margin:6px 0 10px 18px">'+n.t.map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul></details>';}).join('')+'</div>';
+  return h;
+}
 function htmlVersao(){
   return '<div class="bx"><h3>Versão e atualização</h3><p class="mut" style="margin:0">Versão deste app: <b>'+esc(APP_VERSAO)+'</b>. Quando eu publicar uma versão nova, ela chega no mesmo link do ícone. Não precisa apagar o ícone nem criar outro.</p>'
     +'<div class="edrow"><button class="btn pri" data-action="app-recarregar">Atualizar agora</button></div>'
@@ -7374,7 +7392,8 @@ function renderAjustes(){
     return '<div class="rw" style="margin-top:8px"><span>'+o[1]+'</span>'+(confirmApagar===o[0]?'<span class="edrow" style="margin:0"><button class="btn dg" data-action="apagar-ok" data-k="'+o[0]+'">Confirmar</button><button class="btn" data-action="apagar-no">Cancelar</button></span>':'<button class="btn sm dg" data-action="apagar" data-k="'+o[0]+'">Apagar</button>')+'</div>';
   }).join('')+'</div>');
   cat='voz';A(htmlComandos());
-  var AJ=[['voz','Comandos de voz','Todos os comandos que você pode falar, com exemplos'],['backup','Backup e dados','Salvar, restaurar, exportar, cópias, zerar'],['aparencia','Aparência','Temas, cores, letras, tamanhos, fonte, modo simples'],['avisos','Avisos e calendário','Vencimentos, notificações, calendário do iPhone'],['orc','Orçamento e cheque especial','Limites por categoria, juros e alertas'],['tela','Tela inicial','Ícones do mosaico e ícone do app'],['cats','Categorias e regras','Regras, categorias e nomes de receita'],['geral','Geral','Saldo ao marcar pago']];
+  cat='sobre';A(htmlSobre());
+  var AJ=[['voz','Comandos de voz','Todos os comandos que você pode falar, com exemplos'],['backup','Backup e dados','Salvar, restaurar, exportar, cópias, zerar'],['aparencia','Aparência','Temas, cores, letras, tamanhos, fonte, modo simples'],['avisos','Avisos e calendário','Vencimentos, notificações, calendário do iPhone'],['orc','Orçamento e cheque especial','Limites por categoria, juros e alertas'],['tela','Tela inicial','Ícones do mosaico e ícone do app'],['cats','Categorias e regras','Regras, categorias e nomes de receita'],['geral','Geral','Saldo ao marcar pago'],['sobre','Sobre o app','Versão, data da atualização e o que há de novo']];
   var h='';
   if(ajCat===null||!B[ajCat]){h='<div class="aj-menu">'+AJ.map(function(x){return '<button class="aj-item" data-action="aj-cat" data-id="'+x[0]+'"><b>'+x[1]+'</b><span class="mut">'+x[2]+'</span><i aria-hidden="true">›</i></button>';}).join('')+'</div>';$('aj-titulo').textContent='Ajustes e backup';}
   else{var an=AJ.filter(function(x){return x[0]===ajCat;})[0];h='<button class="btn aj-voltar" data-action="aj-cat" data-id="">‹ Voltar aos ajustes</button>'+(ajCat==='aparencia'?htmlAparBarra():'')+B[ajCat];$('aj-titulo').textContent=an?an[1]:'Ajustes';}
