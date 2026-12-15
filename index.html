@@ -997,7 +997,7 @@ html[data-anim="1"] .tile:active,html[data-anim="1"] .btn:active,html[data-anim=
       <div id="car-aviso"></div>
       <div id="cartoes"></div>
       <div id="car-extra"></div>
-      <div class="acoes mt"><button class="btn pri" data-action="cartao-novo">Adicionar cartão</button><button class="btn" data-action="cartao-extrato">Adicionar por extrato</button><button class="btn" data-action="parc-form">Informar parcelamento</button></div>
+      <div class="acoes mt"><button class="btn pri" data-action="cartao-novo">Adicionar cartão</button><button class="btn" data-action="cartao-extrato">Adicionar por extrato</button><button class="btn" data-action="parc-form">Informar parcelamento</button><button class="btn" data-action="unir-form">Unir cartões repetidos</button></div>
       <div id="f-cartao" class="form oculto">
         <h2 id="fc-titulo">Novo cartão</h2>
         <label>Nome do cartão<input id="fc-nome" type="text" list="nomes-padrao" placeholder="Ex.: Nubank Jean" autocomplete="off"></label>
@@ -1167,7 +1167,7 @@ var MES3=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez
 var brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 var compacto;try{compacto=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});}catch(e){compacto=brl;}
 var KEY='contas-casa-v3', KEY_V1='contas-casa-v1';
-var APP_VERSAO='2026-12-03 · dez-45 (parcelas sem contas recorrentes)';
+var APP_VERSAO='2026-12-03 · dez-46 (unir cartões repetidos)';
 var agora=new Date();
 var view={y:agora.getFullYear(),m:agora.getMonth()};
 var avisosAbertos=true;
@@ -7425,7 +7425,7 @@ function htmlParcelamentos(){
   return '<div class="bx"><h3>Parcelamentos no cartão</h3><div class="stats"><div class="stat"><small>Falta pagar</small><b>'+brl.format(tot)+'</b></div><div class="stat"><small>Por mês</small><b>'+brl.format(mes)+'</b></div></div>'
     +L.map(function(x){return '<div class="prod"><div class="rw"><strong>'+esc(x.it.desc)+'</strong><span class="nm">'+brl.format(x.rest)+'</span></div><div class="mut">parcela '+(x.k+1)+' de '+x.n+' · '+brl.format(x.v)+' por mês · termina em '+MESES[x.fim.getMonth()]+'/'+x.fim.getFullYear()+(x.c?' · '+esc(x.c.nome):'')+'</div></div>';}).join('')+'</div>';
 }
-function cartoesCaixa(){return S.cartoes.filter(function(x){var n=norm(x.nome);return n.indexOf('caixa')>=0&&n.indexOf('elo')>=0;});}
+function cartoesCaixa(){return S.cartoes.filter(function(x){var n=norm((x.nome||'')+' '+(x.curto||''));return n.indexOf('caixa')>=0&&x.tipo!=='debito'&&n.indexOf('virtual')<0&&(n.indexOf('elo')>=0||n.indexOf('credito')>=0||x.bandeira==='Elo'||!!(x.hist&&x.hist.length));});}
 function cartaoCaixa(){
   var L=cartoesCaixa();if(!L.length)return null;
   return L.filter(function(x){return x.hist&&x.hist.length;})[0]||L[0];
@@ -7727,7 +7727,7 @@ function renderCarExtra(){
   var c24=cartaoCaixa();
   if(!c24||!(c24.hist||[]).some(function(h){return h.ym==='2024-03';}))av+='<div class="bx"><strong>Faturas de 2024 da Caixa</strong><p class="mut" style="margin:4px 0 8px">Nove faturas (03/2024 a 11/2024) do cartão final 0582, com compras, parceladas e encargos de cada uma.</p><button class="btn pri" data-action="car-seed24">Lançar faturas de 2024</button></div>';
   var cc=cartoesCaixa();
-  if(cc.length>1)av+='<div class="bx"><strong>Você tem '+cc.length+' cartões Caixa Elo</strong><p class="mut" style="margin:4px 0 8px">'+cc.map(function(x){return esc(x.nome);}).join(' e ')+'. Provavelmente é o mesmo cartão. Juntar leva os lançamentos para '+esc(cartaoCaixa().nome)+' e tira o duplicado.</p><button class="btn pri" data-action="cartoes-juntar">Juntar os cartões</button></div>';
+  if(cc.length>1)av+='<div class="bx"><strong>Você tem '+cc.length+' cartões Caixa Elo</strong><p class="mut" style="margin:4px 0 8px">'+cc.map(function(x){return esc(x.nome);}).join(' e ')+'. Provavelmente é o mesmo cartão. Juntar leva os lançamentos para '+esc(cartaoCaixa().nome)+' e tira o duplicado.</p><button class="btn pri" data-action="unir-form">Juntar os cartões</button></div>';
   var ea=$('car-aviso');if(ea)ea.innerHTML=av;
   S.cartoes.forEach(function(c){if(c.hist&&c.hist.length)h+=htmlHistFaturas(c);});
   h+=htmlProximasFaturas()+htmlParcelamentos();
@@ -9550,6 +9550,61 @@ var ACOES={
     toast('Backup no Google Drive desligado. Reabrindo o app…');setTimeout(function(){location.reload();},900);
   },
   'abrir-nuvem-config':function(){fecharAcao();abrirAjustes();},
+  'unir-form':function(){
+    if(S.cartoes.length<2){toast('É preciso ter pelo menos 2 cartões para unir.');return;}
+    var h0=hoje0(),info={},alvoId=null,melhor=-1;
+    S.cartoes.forEach(function(c){
+      var n=S.items.filter(function(it){return it.cartao===c.id;}).length,fats=[],k;
+      for(k=-1;k<=2;k++){var m=addMeses(h0.getFullYear(),h0.getMonth(),k),f=faturaPorKey(c.id+':'+m.y+'-'+pad(m.m+1));if(f&&f.v>0)fats.push(rotuloMes(m.y,m.m)+' '+brl.format(f.v));}
+      info[c.id]={n:n,fats:fats};
+      var casa=Object.keys(c.fman||{}).some(function(q){return Math.abs(c.fman[q]-11437.73)<0.005;})||fats.some(function(t){return t.indexOf('11.437,73')>=0;});
+      var pt=(casa?1000:0)+((c.hist&&c.hist.length)?100:0)+n/1000;
+      if(pt>melhor){melhor=pt;alvoId=c.id;}
+    });
+    var opt=S.cartoes.map(function(c){return '<option value="'+c.id+'"'+(c.id===alvoId?' selected':'')+'>'+esc(c.nome)+' · '+info[c.id].n+' lançamentos'+(info[c.id].fats.length?' · '+esc(info[c.id].fats[0]):'')+'</option>';}).join('');
+    var chk=S.cartoes.map(function(c){var n=norm(c.nome);return '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" data-un="'+c.id+'"'+((n.indexOf('caixa')>=0&&n.indexOf('virtual')<0&&c.tipo!=='debito')?' checked':'')+'><span>'+esc(c.nome)+'<br><small class="mut">'+info[c.id].n+' lançamentos'+(info[c.id].fats.length?' · '+esc(info[c.id].fats.join(' · ')):'')+'</small></span></label>';}).join('');
+    mostrarAcao('Unir cartões repetidos','<span class="mut">Marque os cartões que são o mesmo. Vale o cartão escolhido abaixo (limite, faturas informadas e dados). Os lançamentos dos outros vão para ele, e os repetidos (mesma descrição, valor, parcelas e mês) são excluídos.</span>'
+      +chk
+      +'<label class="cl" style="margin-top:8px"><span>Manter os dados deste (o atualizado)</span><select class="tfield" id="un-main">'+opt+'</select></label>'
+      +'<label class="cl" style="margin-top:8px"><span>Nome final</span><input class="tfield" id="un-nome" type="text" list="nomes-padrao" value="Caixa crédito" autocomplete="off"></label>',
+      [{a:'unir-ok',l:'Unir cartões',cl:'pri'}],true);
+  },
+  'unir-ok':function(){
+    var mid=($('un-main')||{}).value,nome=(($('un-nome')||{value:''}).value||'').trim().slice(0,60)||'Caixa crédito';
+    var ids=[].slice.call(document.querySelectorAll('#acao input[data-un]')).filter(function(e){return e.checked;}).map(function(e){return e.getAttribute('data-un');}).filter(function(i){return i!==mid;});
+    var alvo=cartaoPor(mid);
+    if(!alvo||!ids.length){toast('Marque pelo menos um outro cartão para unir.');return;}
+    snapshot=JSON.stringify(S);
+    var movidos=0;
+    ids.forEach(function(id){
+      var o=cartaoPor(id);if(!o)return;
+      S.items.forEach(function(it){if(it.cartao===id){it.cartao=alvo.id;movidos++;}});
+      S.notas.forEach(function(nt){if(nt.cartao===id)nt.cartao=alvo.id;});
+      alvo.hist=alvo.hist||[];
+      (o.hist||[]).forEach(function(h){if(!alvo.hist.some(function(x){return x.ym===h.ym;}))alvo.hist.push(h);});
+      alvo.hist.sort(function(x,y){return x.ym<y.ym?-1:1;});
+      if(!alvo.aberta&&o.aberta)alvo.aberta=o.aberta;
+      if(!alvo.fin&&o.fin)alvo.fin=o.fin;
+      if(!alvo.enc&&o.enc)alvo.enc=o.enc;
+      if(!(alvo.limite>0)&&o.limite>0)alvo.limite=o.limite;
+      if(!alvo.dispInf&&o.dispInf)alvo.dispInf=o.dispInf;
+      alvo.fman=alvo.fman||{};Object.keys(o.fman||{}).forEach(function(k){if(alvo.fman[k]==null)alvo.fman[k]=o.fman[k];});
+      alvo.fdesc=alvo.fdesc||{};Object.keys(o.fdesc||{}).forEach(function(k){if(!alvo.fdesc[k])alvo.fdesc[k]=o.fdesc[k];});
+      S.cartoes=S.cartoes.filter(function(c){return c.id!==id;});
+    });
+    var grupos={},removidos=0;
+    S.items.filter(function(it){return it.cartao===alvo.id&&it.parcelas&&it.parcelas.length;}).forEach(function(it){
+      var k=[norm(it.desc),it.parcelas.length,r2(it.parcelas[0].v),it.y+'-'+it.m,it.rec||''].join('|');
+      if(!grupos[k]){grupos[k]=it;return;}
+      var keep=grupos[k],dup=it;
+      if(dup.parcelas.filter(function(p){return p.p;}).length>keep.parcelas.filter(function(p){return p.p;}).length){var t=keep;keep=dup;dup=t;grupos[k]=keep;}
+      dup.parcelas.forEach(function(p,i){var q=keep.parcelas[i];if(q&&p.p&&!q.p){q.p=true;if(p.pd)q.pd=p.pd;if(p.cx)q.cx=p.cx;}});
+      S.items=S.items.filter(function(x){return x!==dup;});removidos++;
+    });
+    alvo.nome=nome;alvo.curto=nome;
+    salvar();renderTudo();fecharAcao();
+    toast('Cartões unidos em '+nome+': '+movidos+' lançamento'+(movidos===1?'':'s')+' movido'+(movidos===1?'':'s')+', '+removidos+' repetido'+(removidos===1?'':'s')+' excluído'+(removidos===1?'':'s')+'.',true);
+  },
   'parc-form':function(){
     var cs=cartoesCred(),h0=hoje0();
     var opt='<option value="">Sem cartão (boleto, carnê, débito)</option>'+cs.map(function(c){return '<option value="'+c.id+'">'+esc(nomeExib(c))+'</option>';}).join('');
